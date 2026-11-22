@@ -45,7 +45,7 @@ export const MatchesModal: React.FC = () => {
   const loadMatchState = useGameStore((s) => s.loadMatchState);
   const setMatchName = useGameStore((s) => s.setMatchName);
   const upsertCharacter = useGameStore((s) => s.upsertCharacter);
-  const autoPlaceCharacter = useGameStore((s) => s.autoPlaceCharacter);
+  const requestPlaceCharacters = useGameStore((s) => s.requestPlaceCharacters);
   const upsertWeapon = useGameStore((s) => s.upsertWeapon);
   const upsertAttack = useGameStore((s) => s.upsertAttack);
   const refreshStorageEstimate = useGameStore((s) => s.refreshStorageEstimate);
@@ -145,9 +145,9 @@ export const MatchesModal: React.FC = () => {
       weaponIds: validWeapons,
       position: null,
     });
-    autoPlaceCharacter(id);
-    showToast(`"${tpl.name}" instanciado na partida!`);
     closeMatchesModal();
+    showToast(`"${tpl.name}" adicionado à partida!`);
+    requestPlaceCharacters([id]);
   };
 
   const spawnFromWeaponTemplate = (tpl: WeaponTemplateRecord) => {

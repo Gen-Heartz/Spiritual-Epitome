@@ -2115,7 +2115,9 @@ export const BoardCanvas: React.FC = () => {
             <span>•</span>
             <span>
               {hoveredTerrain ? terrainDescription(hoveredTerrain) : ''}
-              {hoveredWaterLink && ` → ${mapCatalog.maps[hoveredWaterLink]?.nome ?? 'Mapa indisponível'}`}
+              {hoveredWaterLink && ` → ${mapCatalog.maps[hoveredWaterLink.targetMapId]?.nome ?? 'Mapa indisponível'}${
+                hoveredWaterLink.arrival ? ` (${hoveredWaterLink.arrival.x}, ${hoveredWaterLink.arrival.y})` : ''
+              }`}
               {hoveredCost !== undefined && ` • Custo da rota: ${hoveredCost}`}
             </span>
           </>

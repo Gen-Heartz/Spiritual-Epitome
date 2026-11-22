@@ -706,51 +706,114 @@
   }
 }
 
-.waterTools {
-  margin: 8px 0;
-  padding: 7px 9px;
-  border: 1px solid rgba(126, 188, 246, 0.17);
-  border-radius: 5px;
-  background: rgba(17, 31, 58, 0.22);
+/* ---- Entrada, pincéis de terreno e navegação ---- */
+
+.spawnPanel {
+  padding: 12px;
+  border: 1px solid rgba(187, 169, 139, 0.24);
+  border-radius: 6px;
+  background: rgba(18, 16, 13, 0.34);
 }
 
-.waterLabel {
+.spawnPanel .sectionHeader { margin-bottom: 5px; }
+.spawnPanel p { margin: 0; color: var(--color-pergaminho-400); }
+
+.spawnTitle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-right: 4px;
-  color: #add7ec;
-  font-size: 12px;
-  font-weight: 700;
+  margin: 0;
+  color: var(--color-dourado-200);
+  font: 700 12px var(--font-titulo1);
+  letter-spacing: 1px;
+  text-transform: uppercase;
 }
 
-.waterSwatch {
+.spawnList {
   display: grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  font-weight: 700;
+  gap: 6px;
+  max-height: 190px;
+  overflow-y: auto;
+  margin-top: 9px;
 }
+
+.spawnRow {
+  display: grid;
+  grid-template-columns: minmax(54px, auto) minmax(0, 1fr) auto 30px;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(187, 169, 139, 0.14);
+  background: rgba(15, 13, 11, 0.55);
+}
+
+.spawnRow .input { padding: 5px 8px; }
+.spawnDefault { justify-content: center; min-height: 30px; }
+.spawnCoords {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-pergaminho-300);
+  font: 11px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.anchorWarning {
+  grid-column: 1 / -1;
+  font: 11.5px var(--font-sans);
+  color: #f3ce8e;
+}
+
+.editorTools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.toolGroup {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.toolGroup .subTitle { margin: 0; }
+.toolChip svg { flex: 0 0 auto; }
 
 .waterLinkPanel {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
+  display: grid;
+  gap: 8px;
   margin-bottom: 8px;
   padding: 10px 12px;
-  border: 1px solid rgba(169, 164, 248, 0.38);
+  border: 1px solid rgba(187, 169, 139, 0.26);
   border-radius: 5px;
-  background: rgba(17, 31, 58, 0.50);
-  color: #ddd9ff;
+  background: rgba(15, 13, 11, 0.6);
   font-size: 12px;
 }
 
-.waterLinkPanel p { margin: 3px 0 0; }
-.waterLinkPanel > div { flex: 1 1 245px; }
-.waterLinkPanel .field { flex: 1 1 200px; }
+.waterLinkHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  color: var(--color-pergaminho-200);
+}
+
+.waterLinkHead p { margin: 0; color: var(--color-pergaminho-400); }
+.waterLinkFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 9px 12px;
+}
+
+.waterLinkFields .btnSecondary { min-height: 34px; }
+
+/* ---- Marcadores e seletor de chegada ---- */
 
 .depthNumber, .cellLinkGlyph {
   position: absolute;
@@ -762,5 +825,46 @@
 .depthNumber { top: 2px; left: 2px; }
 .cellLinkGlyph { bottom: 2px; right: 2px; color: #eee6ff; }
 .cellLinkable { cursor: pointer; box-shadow: inset 0 0 0 1px #8179bb; }
-.cellLinkSelected { outline: 2px solid #e0daff; outline-offset: -2px; }
-.cellLinkSelected:hover, .cellLinkable:focus-visible { outline: 2px solid #e0daff; outline-offset: -2px; }
+.cellSpawnable, .arrivalCell { cursor: pointer; }
+.cellUnavailable { cursor: not-allowed; }
+.cellSpawnable, .cellLinkable, .cellUnavailable { touch-action: manipulation; }
+
+.spawnGlyph {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid #d5b171;
+  background: #372b1a;
+  color: #ffe2a9;
+  pointer-events: none;
+}
+
+.spawnGlyphDefault { background: #ecc57c; color: #261d12; }
+
+.cellLinkSelected,
+.cellLinkSelected:hover,
+.cellArrivalSelected,
+.cellArrivalSelected:hover,
+.cell:focus-visible {
+  outline: 2px solid #f8d590;
+  outline-offset: -2px;
+}
+
+.arrivalIntro { display: grid; gap: 3px; }
+.arrivalIntro strong { color: var(--gold-bright); font-size: 15px; overflow-wrap: anywhere; }
+.arrivalIntro span, .arrivalIntro p { font-size: 12px; color: var(--text-secondary); }
+.arrivalIntro p { margin: 4px 0 0; line-height: 1.45; }
+.arrivalScroll { max-height: min(42dvh, 360px); }
+.arrivalScroll .grid { margin-inline: auto; }
+.arrivalCell { border: 0; padding: 0; touch-action: manipulation; }
+.arrivalCell[aria-disabled='true'] { opacity: 0.64; }
+.arrivalGlyph { color: #ffdc96; }
+
+@media (max-width: 640px) {
+  .toolGroup { grid-template-columns: minmax(0, 1fr); }
+  .waterLinkFields { grid-template-columns: minmax(0, 1fr); }
+  .spawnDefault { padding-inline: 7px; }
+  .spawnDefault span { display: none; }
+}

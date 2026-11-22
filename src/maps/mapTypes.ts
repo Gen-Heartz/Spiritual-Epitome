@@ -1,4 +1,5 @@
-import { FogMode, TerrainType } from '../types';
+import type { FogMode, TerrainType } from '../types';
+import type { GridPoint } from '../engine/geometry';
 
 /** Sentido da escada: desce para um nível inferior ou sobe para um superior. */
 export type StairDirection = 'up' | 'down';
@@ -34,6 +35,18 @@ export interface MapFolder {
   criadoEm: number;
 }
 
+/** Marcador reutilizável de entrada. Não substitui o terreno da casa. */
+export interface MapSpawnPoint extends GridPoint {
+  id: string;
+  label: string;
+}
+
+export interface DeepWaterLink {
+  targetMapId: string;
+  /** Casa de chegada escolhida no mapa de destino; null = automática. */
+  arrival: GridPoint | null;
+}
+
 /** Um mapa do tabuleiro (documento independente, editável no Glossário). */
 export interface GameMap {
   id: string;
@@ -44,7 +57,9 @@ export interface GameMap {
   terrain: Record<string, TerrainType>;
   stairs: MapStair[];
   /** Mapa de destino por célula de água profunda (chave "x,y"). */
-  deepWaterLinks?: Record<string, string>;
+  deepWaterLinks?: Record<string, DeepWaterLink>;
+  spawnPoints?: MapSpawnPoint[];
+  defaultSpawnId?: string | null;
   fog: MapFogPreset;
   /** Posições das unidades guardadas neste mapa, por id de personagem */
   placements: Record<string, { x: number; y: number }>;

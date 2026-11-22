@@ -6,9 +6,7 @@ import { FichaSheet } from './FichaSheet';
 export const JogarSplitView: React.FC = () => {
   const playingFichaIds = useGameStore((s) => s.playingFichaIds);
   const setActiveScreen = useGameStore((s) => s.setActiveScreen);
-  const spawnOrSyncFichaOnBoard = useGameStore(
-    (s) => s.spawnOrSyncFichaOnBoard
-  );
+  const sendFichasToBoard = useGameStore((s) => s.sendFichasToBoard);
 
   const [name1, setName1] = useState('...');
   const [name2, setName2] = useState('...');
@@ -23,17 +21,7 @@ export const JogarSplitView: React.FC = () => {
     }
   }, [id1, setActiveScreen]);
 
-  const handleBringActiveToBoard = async () => {
-    for (const fid of playingFichaIds) {
-      if (fid) {
-        await spawnOrSyncFichaOnBoard(fid, {
-          placeOnBoard: true,
-          updateExisting: true,
-        });
-      }
-    }
-    setActiveScreen('tabuleiro');
-  };
+  const handleBringActiveToBoard = () => sendFichasToBoard(playingFichaIds);
 
   if (!id1) return null;
 

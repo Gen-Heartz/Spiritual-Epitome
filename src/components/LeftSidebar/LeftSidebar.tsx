@@ -62,7 +62,7 @@ export const LeftSidebar: React.FC = () => {
   const sortInitiativeByAgility = useGameStore((s) => s.sortInitiativeByAgility);
   const duplicateCharacter = useGameStore((s) => s.duplicateCharacter);
   const deleteCharacter = useGameStore((s) => s.deleteCharacter);
-  const autoPlaceCharacter = useGameStore((s) => s.autoPlaceCharacter);
+  const requestPlaceCharacters = useGameStore((s) => s.requestPlaceCharacters);
   const activeMapId = useGameStore((s) => s.activeMapId);
   const mapCatalog = useGameStore((s) => s.mapCatalog);
   const switchMap = useGameStore((s) => s.switchMap);
@@ -353,8 +353,9 @@ export const LeftSidebar: React.FC = () => {
                           >
                             <button
                               className={styles.iconBtn}
-                              title="Posicionar no primeiro quadrado livre"
-                              onClick={() => autoPlaceCharacter(ch.id)}
+                              title="Posicionar no Tabuleiro"
+                              aria-label={`Posicionar ${ch.name} no Tabuleiro`}
+                              onClick={() => requestPlaceCharacters([ch.id])}
                             >
                               <MapPin size={13} />
                             </button>

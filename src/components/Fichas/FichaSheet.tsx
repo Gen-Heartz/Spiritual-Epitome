@@ -89,9 +89,7 @@ export const FichaSheet: React.FC<FichaSheetProps> = ({
 }) => {
   const arsenalCatalog = useGameStore((s) => s.arsenalCatalog);
   const saveFichaRecord = useGameStore((s) => s.saveFichaRecord);
-  const spawnOrSyncFichaOnBoard = useGameStore(
-    (s) => s.spawnOrSyncFichaOnBoard
-  );
+  const sendFichasToBoard = useGameStore((s) => s.sendFichasToBoard);
   const setActiveScreen = useGameStore((s) => s.setActiveScreen);
   const openArsenalModal = useGameStore((s) => s.openArsenalModal);
   const setQuickSheetFichaId = useGameStore((s) => s.setQuickSheetFichaId);
@@ -209,11 +207,7 @@ export const FichaSheet: React.FC<FichaSheetProps> = ({
 
   const handleSaveAndSendToBoard = async () => {
     const saved = await handleManualSave();
-    await spawnOrSyncFichaOnBoard(saved.id, {
-      placeOnBoard: true,
-      updateExisting: true,
-    });
-    setActiveScreen('tabuleiro');
+    await sendFichasToBoard([saved.id]);
   };
 
   // === Handlers das armas do personagem (aba Combate) ===

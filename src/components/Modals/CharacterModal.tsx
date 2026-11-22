@@ -8,11 +8,13 @@ import {
   importAndProcessImageFile,
 } from '../../utils/imageProcessor';
 import { TokenAvatar } from '../common/TokenAvatar';
+import { SpawnPointField } from './SpawnPointField';
 import styles from './ModalShared.module.css';
 
 export const CharacterModal: React.FC = () => {
   const modal = useGameStore((s) => s.characterModal);
   const appState = useGameStore((s) => s.appState);
+  const map = useGameStore((s) => s.activeMapId ? s.mapCatalog.maps[s.activeMapId] : null);
   const closeCharacterModal = useGameStore((s) => s.closeCharacterModal);
   const upsertCharacter = useGameStore((s) => s.upsertCharacter);
   const autoPlaceCharacter = useGameStore((s) => s.autoPlaceCharacter);
@@ -70,6 +72,9 @@ export const CharacterModal: React.FC = () => {
     }
   }, [modal.open, existing]);
 
+  const [spawnId, setSpawnId] = useState<string | null>();
+  useEffect(() => setSpawnId(undefined), [modal.open, map?.id]);
+
   if (!modal.open) return null;
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -120,7 +125,7 @@ export const CharacterModal: React.FC = () => {
     upsertCharacter(character);
 
     if (!existing && placeImmediately) {
-      autoPlaceCharacter(id);
+      autoPlaceCharacter(id, spawnId);
     }
 
     if (alsoSaveTemplate) {
@@ -377,7 +382,7 @@ export const CharacterModal: React.FC = () => {
           </div>
 
           {/* Opções Extras */}
-          <div style={{ display: 'flex', gap: 18, fontSize: 12.5 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px', fontSize: 12.5 }}>
             {!existing && (
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
                 <input
@@ -397,6 +402,7 @@ export const CharacterModal: React.FC = () => {
               <span>Salvar também nos Modelos Reutilizáveis</span>
             </label>
           </div>
+          {!existing && placeImmediately && <SpawnPointField map={map} spawnId={spawnId} onChange={setSpawnId} />}
         </div>
 
         <div className={styles.footer}>

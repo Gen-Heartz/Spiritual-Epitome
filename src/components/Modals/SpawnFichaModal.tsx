@@ -8,6 +8,7 @@ import {
 } from '../../epitome/epitomeEngine';
 import { calculateAttackDamage } from '../../engine/combat';
 import { TokenAvatar } from '../common/TokenAvatar';
+import { SpawnPointField } from './SpawnPointField';
 import styles from './ModalShared.module.css';
 
 export const SpawnFichaModal: React.FC = () => {
@@ -15,6 +16,7 @@ export const SpawnFichaModal: React.FC = () => {
   const fichasList = useGameStore((s) => s.fichasList);
   const arsenalCatalog = useGameStore((s) => s.arsenalCatalog);
   const appState = useGameStore((s) => s.appState);
+  const map = useGameStore((s) => s.activeMapId ? s.mapCatalog.maps[s.activeMapId] : null);
 
   const closeSpawnFichaModal = useGameStore((s) => s.closeSpawnFichaModal);
   const spawnOrSyncFichaOnBoard = useGameStore(
@@ -58,13 +60,15 @@ export const SpawnFichaModal: React.FC = () => {
     });
   }, [activeFicha, gridSize, metrosPorQuad, arsenalCatalog]);
 
+  const [spawnId, setSpawnId] = useState<string | null>();
+  useEffect(() => setSpawnId(undefined), [modal.open, map?.id, activeFicha?.id]);
+
   if (!modal.open) return null;
 
-  const alreadyOnBoard = activeFicha
-    ? Object.values(appState.characters).some(
-        (c) => c.fichaId === activeFicha.id
-      )
-    : false;
+  const linkedUnit = activeFicha
+    ? Object.values(appState.characters).find((c) => c.fichaId === activeFicha.id)
+    : undefined;
+  const alreadyOnBoard = !!linkedUnit;
 
   const handleConfirm = async () => {
     if (!activeFicha) return;
@@ -74,6 +78,7 @@ export const SpawnFichaModal: React.FC = () => {
       metrosPorQuadrado: metrosPorQuad,
       placeOnBoard: placeImmediately,
       updateExisting,
+      spawnId,
     });
     closeSpawnFichaModal();
   };
@@ -419,6 +424,9 @@ export const SpawnFichaModal: React.FC = () => {
                       />
                       <span>Posicionar automaticamente no grid</span>
                     </label>
+                    {placeImmediately && !(updateExisting && linkedUnit?.position) && (
+                      <SpawnPointField map={map} spawnId={spawnId} onChange={setSpawnId} />
+                    )}
                     {alreadyOnBoard && (
                       <label
                         style={{

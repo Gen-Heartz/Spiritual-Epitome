@@ -62,6 +62,7 @@ import {
 import { converterMonstroParaTabuleiro } from '../bestiary/bestiaryEngine';
 import { createDefaultBestiaryCatalog } from '../data/bestiaryPresets';
 import {
+  DeepWaterLink,
   GameMap,
   MapCatalog,
   MapFolder,
@@ -77,8 +78,10 @@ import {
   gerarStairId,
   mapasDoConjunto,
   normalizarCatalogoMapas,
+  normalizeMapSpawns,
   primeiraCelulaLivre,
   resolverChegada,
+  spawnPointDoMapa,
 } from '../maps/mapEngine';
 import {
   loadOrSeedMapCatalog,
@@ -229,6 +232,8 @@ export interface SpawnFichaOptions {
   metrosPorQuadrado?: number;
   placeOnBoard?: boolean;
   updateExisting?: boolean;
+  /** undefined: padrão do mapa; null: primeira casa livre; id: spawn escolhido. */
+  spawnId?: string | null;
 }
 
 export interface GameStore {
@@ -254,6 +259,7 @@ export interface GameStore {
   playingFichaIds: string[];
   quickSheetFichaId: string | null;
   spawnFichaModal: { open: boolean; preselectFichaId: string | null };
+  placementRequest: { characterIds: string[]; matchId: string; mapId: string } | null;
   systemGuideModalOpen: boolean;
 
   // UI & Interação do Tabuleiro
@@ -303,6 +309,9 @@ export interface GameStore {
   setQuickSheetFichaId: (fichaId: string | null) => void;
   openSpawnFichaModal: (fichaId?: string | null) => void;
   closeSpawnFichaModal: () => void;
+  sendFichasToBoard: (fichaIds: string[]) => Promise<void>;
+  requestPlaceCharacters: (characterIds: string[]) => void;
+  finishPlacementRequest: () => void;
   setSystemGuideModalOpen: (open: boolean) => void;
   refreshFichas: () => Promise<void>;
   refreshArsenal: () => Promise<void>;
@@ -343,6 +352,7 @@ export interface GameStore {
       characterId?: string | null;
       arrivalStairId?: string | null;
       viaWaterFall?: boolean;
+      arrivalPosition?: GridPoint | null;
       silent?: boolean;
     }
   ) => boolean;
@@ -425,9 +435,9 @@ export interface GameStore {
   upsertCharacter: (char: Character) => void;
   duplicateCharacter: (characterId: string) => void;
   deleteCharacter: (characterId: string) => void;
-  placeCharacter: (characterId: string, pos: GridPoint, cause?: 'water_fall') => boolean;
+  placeCharacter: (characterId: string, pos: GridPoint, cause?: 'water_fall' | 'spawn') => boolean;
   fallIntoWater: (characterId: string, pos: GridPoint) => boolean;
-  autoPlaceCharacter: (characterId: string) => boolean;
+  autoPlaceCharacter: (characterId: string, spawnId?: string | null) => boolean;
   removeCharacterFromBoard: (characterId: string) => void;
   moveCharacter: (characterId: string, to: GridPoint) => boolean;
   rotateCharacter: (characterId: string, facing: Direction) => void;
@@ -535,6 +545,7 @@ export const useGameStore = create<GameStore>((set, get) => {
     playingFichaIds: [],
     quickSheetFichaId: null,
     spawnFichaModal: { open: false, preselectFichaId: null },
+    placementRequest: null,
     systemGuideModalOpen: false,
 
     selectedCharacterId: 'char_lyra',
@@ -568,6 +579,7 @@ export const useGameStore = create<GameStore>((set, get) => {
     setActiveScreen: (screen) => {
       set({
         activeScreen: screen,
+        ...(screen !== 'tabuleiro' && { placementRequest: null }),
         cameraResetNonce:
           screen === 'tabuleiro'
             ? get().cameraResetNonce + 1
@@ -597,6 +609,44 @@ export const useGameStore = create<GameStore>((set, get) => {
 
     closeSpawnFichaModal: () =>
       set({ spawnFichaModal: { open: false, preselectFichaId: null } }),
+
+    sendFichasToBoard: async (fichaIds) => {
+      const { activeMapId, mapCatalog } = get();
+      const map = activeMapId ? mapCatalog.maps[activeMapId] : null;
+      const escolher = !!map?.spawnPoints?.length;
+      const ids: string[] = [];
+      for (const fichaId of fichaIds) {
+        const id = await get().spawnOrSyncFichaOnBoard(fichaId, { placeOnBoard: !escolher, updateExisting: true });
+        if (id) ids.push(id);
+      }
+      get().setActiveScreen('tabuleiro');
+      if (escolher) get().requestPlaceCharacters(ids);
+    },
+
+    requestPlaceCharacters: (characterIds) => {
+      const { appState, activeMatchId, activeMapId, mapCatalog } = get();
+      const pending = [...new Set(characterIds)].filter((id) => {
+        const unit = appState.characters[id];
+        return unit && !unit.position;
+      });
+      if (pending.length === 0) return;
+      const map = activeMapId ? mapCatalog.maps[activeMapId] : null;
+      if (map?.spawnPoints?.length) {
+        set({ placementRequest: { characterIds: pending, matchId: activeMatchId, mapId: map.id } });
+      } else {
+        for (const id of pending) get().autoPlaceCharacter(id);
+      }
+    },
+
+    finishPlacementRequest: () => {
+      const { placementRequest, appState } = get();
+      if (!placementRequest) return;
+      const remaining = placementRequest.characterIds.slice(1).filter((id) => {
+        const unit = appState.characters[id];
+        return unit && !unit.position;
+      });
+      set({ placementRequest: remaining.length ? { ...placementRequest, characterIds: remaining } : null });
+    },
 
     setSystemGuideModalOpen: (open) => set({ systemGuideModalOpen: open }),
 
@@ -746,10 +796,13 @@ export const useGameStore = create<GameStore>((set, get) => {
       set({ appState: nextState, selectedCharacterId: bundle.character.id });
       persistCurrent(nextState);
 
-      const colocado = get().autoPlaceCharacter(bundle.character.id);
+      get().requestPlaceCharacters([bundle.character.id]);
+      const colocado = get().appState.characters[bundle.character.id]?.position;
       get().showToast(
         colocado
           ? `${monstro.nome} invocado (${bundle.perfil.faixaAmeaca}) — ${bundle.perfil.vida} PV, ${bundle.perfil.movimento} de movimento.`
+          : get().placementRequest
+          ? `${monstro.nome} adicionado à reserva. Escolha o ponto de entrada.`
           : `${monstro.nome} adicionado à reserva (tabuleiro sem espaço livre).`
       );
       return bundle.character.id;
@@ -784,6 +837,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       const normalizado: GameMap = {
         ...mapa,
         deepWaterLinks: filterDeepWaterLinks(mapa.deepWaterLinks, mapa.terrain, mapa.id),
+        ...normalizeMapSpawns(mapa.spawnPoints, mapa.defaultSpawnId, mapa.largura, mapa.altura),
         criadoEm: existente ? existente.criadoEm : mapa.criadoEm || Date.now(),
         atualizadoEm: Date.now(),
       };
@@ -829,8 +883,8 @@ export const useGameStore = create<GameStore>((set, get) => {
           for (const [cid, ch] of Object.entries(personagens)) {
             if (
               ch.position &&
-              (ch.position.x >= novoBoard.width ||
-                ch.position.y >= novoBoard.height)
+              (ch.position.x + ch.width > novoBoard.width ||
+                ch.position.y + ch.height > novoBoard.height)
             ) {
               personagens[cid] = { ...ch, position: null };
             }
@@ -864,7 +918,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       for (const [id, mapa] of Object.entries(maps)) {
         const links = Object.entries(mapa.deepWaterLinks ?? {});
         if (!mapa.stairs.some((st) => st.targetMapId === mapId) &&
-            !links.some(([, target]) => target === mapId)) continue;
+            !links.some(([, link]) => link.targetMapId === mapId)) continue;
         maps[id] = {
           ...mapa,
           stairs: mapa.stairs.map((st) =>
@@ -872,7 +926,7 @@ export const useGameStore = create<GameStore>((set, get) => {
               ? { ...st, targetMapId: null, targetStairId: null }
               : st
           ),
-          deepWaterLinks: Object.fromEntries(links.filter(([, target]) => target !== mapId)),
+          deepWaterLinks: Object.fromEntries(links.filter(([, link]) => link.targetMapId !== mapId)),
         };
       }
 
@@ -927,6 +981,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         nome: `${origem.nome} (Cópia)`,
         terrain: { ...origem.terrain },
         deepWaterLinks: {},
+        spawnPoints: origem.spawnPoints?.map((point) => ({ ...point })),
         fog: { ...origem.fog },
         stairs: origem.stairs.map((st) => ({
           ...st,
@@ -1170,6 +1225,7 @@ export const useGameStore = create<GameStore>((set, get) => {
           altura: prev.board.height,
           terrain: { ...prev.board.terrain },
           deepWaterLinks: filterDeepWaterLinks(atual.deepWaterLinks, prev.board.terrain, atual.id),
+          ...normalizeMapSpawns(atual.spawnPoints, atual.defaultSpawnId, prev.board.width, prev.board.height),
           placements,
           atualizadoEm: Date.now(),
         };
@@ -1205,38 +1261,17 @@ export const useGameStore = create<GameStore>((set, get) => {
         novosPersonagens[cid] = { ...ch, position: pos, mapId };
       }
 
-      // 4) Escada usa o ponto de chegada; queda procura uma área livre sem usar escadas.
+      // 4) A queda tem sua própria chegada e não aciona escadas no destino.
       let personagemChegou: Character | null = null;
+      let chegadaProxima: GridPoint | null = null;
       if (opts.characterId) {
         const ch = novosPersonagens[opts.characterId];
         if (ch) {
-          const alvo = opts.viaWaterFall ? null : resolverChegada(
-            destino,
-            origemId,
-            opts.arrivalStairId ?? null
-          );
-          let pos: GridPoint | null = null;
-          if (alvo) {
-            if (
-              canPlaceCharacter(
-                novoBoard,
-                novosPersonagens,
-                alvo,
-                ch.width,
-                ch.height,
-                ch.id
-              )
-            ) {
-              pos = alvo;
-            } else {
-              pos = primeiraCelulaLivre(novoBoard, novosPersonagens, ch, alvo);
-            }
-          } else {
-            pos = primeiraCelulaLivre(novoBoard, novosPersonagens, ch, {
-              x: 0,
-              y: 0,
-            });
-          }
+          const alvo = opts.viaWaterFall
+            ? opts.arrivalPosition ?? spawnPointDoMapa(destino)
+            : resolverChegada(destino, origemId, opts.arrivalStairId);
+          const pos = primeiraCelulaLivre(novoBoard, novosPersonagens, ch, alvo ?? { x: 0, y: 0 });
+          if (opts.viaWaterFall && alvo && pos && (pos.x !== alvo.x || pos.y !== alvo.y)) chegadaProxima = pos;
           if (!pos && opts.viaWaterFall) {
             get().showToast(`Não há espaço livre para ${ch.name} em "${destino.nome}".`);
             return false;
@@ -1270,6 +1305,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       set({
         appState: novoEstado,
         activeMapId: mapId,
+        placementRequest: null,
         lastMapId: origemId,
         activeFolderId: destino.folderId ?? null,
         mapCatalog: { ...catalog, maps: nextMaps },
@@ -1296,7 +1332,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         get().showToast(
           unidade
             ? opts.viaWaterFall
-              ? `${unidade} caiu em "${destino.nome}".`
+              ? `${unidade} caiu em "${destino.nome}".${chegadaProxima ? ` Ponto indisponível: chegada próxima em (${chegadaProxima.x}, ${chegadaProxima.y}).` : ''}`
               : `${unidade} passou para "${destino.nome}".`
             : `Andar ativo: "${destino.nome}".`
         );
@@ -1324,6 +1360,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         altura: prev.board.height,
         terrain: { ...prev.board.terrain },
         deepWaterLinks: filterDeepWaterLinks(atual.deepWaterLinks, prev.board.terrain, atual.id),
+        ...normalizeMapSpawns(atual.spawnPoints, atual.defaultSpawnId, prev.board.width, prev.board.height),
         placements,
         atualizadoEm: Date.now(),
       };
@@ -1471,6 +1508,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       const mergedChar: Character = {
         ...bundle.character,
         position: existingLinked ? existingLinked.position : null,
+        mapId: existingLinked?.mapId ?? get().activeMapId,
         facing: existingLinked ? existingLinked.facing : Direction.East,
         weaponIds: [
           ...bundle.weapons.map((w) => w.id),
@@ -1494,15 +1532,17 @@ export const useGameStore = create<GameStore>((set, get) => {
       });
       persistCurrent(nextState);
 
-      if ((opts.placeOnBoard ?? true) && !mergedChar.position) {
-        get().autoPlaceCharacter(charId);
+      const needsPlacement = (opts.placeOnBoard ?? true) && !mergedChar.position;
+      const { activeMapId, mapCatalog } = get();
+      const map = activeMapId ? mapCatalog.maps[activeMapId] : null;
+      const placed = !needsPlacement || get().autoPlaceCharacter(charId, opts.spawnId);
+      if (placed && (!needsPlacement || !spawnPointDoMapa(map, opts.spawnId))) {
+        get().showToast(
+          existingLinked
+            ? `Ficha "${mergedChar.name}" sincronizada no Tabuleiro!`
+            : `"${mergedChar.name}" enviado ao Tabuleiro com armas e magias!`
+        );
       }
-
-      get().showToast(
-        existingLinked
-          ? `Ficha "${mergedChar.name}" sincronizada no Tabuleiro!`
-          : `"${mergedChar.name}" enviado ao Tabuleiro com armas e magias!`
-      );
       return charId;
     },
 
@@ -1705,6 +1745,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       );
       set({
         activeMatchId: matchId,
+        placementRequest: null,
         appState: estadoComAndares,
         activeMapId: mapaAtivo,
         activeFolderId: mapaAtivo
@@ -1990,7 +2031,7 @@ export const useGameStore = create<GameStore>((set, get) => {
     applyTerrainChanges: (changes) => {
       const { appState: prev, activeMapId, mapCatalog } = get();
       const links = activeMapId ? mapCatalog.maps[activeMapId]?.deepWaterLinks : undefined;
-      const removedLinks: Record<string, string> = {};
+      const removedLinks: Record<string, DeepWaterLink> = {};
       const inverseChanges: Record<string, TerrainType> = {};
       let diffCount = 0;
 
@@ -2255,11 +2296,11 @@ export const useGameStore = create<GameStore>((set, get) => {
       });
       persistCurrent(comAndar);
 
-      // Escadas: ao pisar uma escada ligada, muda automaticamente de mapa
+      // Escadas são acionadas pelo movimento normal, não por um spawn ou queda.
       const mapaAtivo = get().activeMapId
         ? get().mapCatalog.maps[get().activeMapId as string] ?? null
         : null;
-      const escada = waterFall ? null : escadaSobUnidade(mapaAtivo, comAndar.characters[characterId]);
+      const escada = cause ? null : escadaSobUnidade(mapaAtivo, comAndar.characters[characterId]);
       if (escada && escada.targetMapId) {
         if (get().mapCatalog.maps[escada.targetMapId]) {
           get().switchMap(escada.targetMapId as string, {
@@ -2287,9 +2328,9 @@ export const useGameStore = create<GameStore>((set, get) => {
         return false;
       }
 
-      const targetId = activeMapId ? mapCatalog.maps[activeMapId]?.deepWaterLinks?.[cellKey(pos.x, pos.y)] : null;
-      if (targetId && targetId !== activeMapId) {
-        return get().switchMap(targetId, { characterId, viaWaterFall: true });
+      const link = activeMapId ? mapCatalog.maps[activeMapId]?.deepWaterLinks?.[cellKey(pos.x, pos.y)] : null;
+      if (link && link.targetMapId !== activeMapId) {
+        return get().switchMap(link.targetMapId, { characterId, viaWaterFall: true, arrivalPosition: link.arrival });
       }
       if (!get().placeCharacter(characterId, pos, 'water_fall')) {
         showToast('Não há espaço para essa unidade na casa da queda.');
@@ -2299,31 +2340,26 @@ export const useGameStore = create<GameStore>((set, get) => {
       return true;
     },
 
-    autoPlaceCharacter: (characterId) => {
-      const prev = get().appState;
-      const ch = prev.characters[characterId];
-      if (!ch) return false;
-
-      for (let y = 0; y <= prev.board.height - ch.height; y++) {
-        for (let x = 0; x <= prev.board.width - ch.width; x++) {
-          if (
-            canPlaceCharacter(
-              prev.board,
-              prev.characters,
-              { x, y },
-              ch.width,
-              ch.height,
-              characterId
-            )
-          ) {
-            return get().placeCharacter(characterId, { x, y });
-          }
-        }
+    autoPlaceCharacter: (characterId, spawnId) => {
+      const { appState, activeMapId, mapCatalog, showToast } = get();
+      const unit = appState.characters[characterId];
+      if (!unit) return false;
+      const map = activeMapId ? mapCatalog.maps[activeMapId] : null;
+      const point = spawnPointDoMapa(map, spawnId);
+      if (typeof spawnId === 'string' && !point) {
+        showToast('O ponto de spawn escolhido não está mais disponível neste mapa.');
+        return false;
       }
-      get().showToast(
-        'Não há área livre suficiente no tabuleiro para esta criatura.'
-      );
-      return false;
+      const pos = primeiraCelulaLivre(appState.board, appState.characters, unit, point);
+      if (!pos || !get().placeCharacter(characterId, pos, map?.spawnPoints?.length ? 'spawn' : undefined)) {
+        showToast('Não há área livre suficiente no tabuleiro para esta criatura.');
+        return false;
+      }
+      if (point) {
+        const perto = pos.x !== point.x || pos.y !== point.y;
+        showToast(`${unit.name} posicionado ${perto ? 'perto de' : 'em'} "${point.label}" (${pos.x}, ${pos.y}).`);
+      }
+      return true;
     },
 
     removeCharacterFromBoard: (characterId) => {
@@ -3222,7 +3258,7 @@ export const useGameStore = create<GameStore>((set, get) => {
             ...currentMap,
             deepWaterLinks: {
               ...currentMap.deepWaterLinks,
-              ...Object.fromEntries(Object.entries(restoreLinks).filter(([, id]) => mapCatalog.maps[id])),
+              ...Object.fromEntries(Object.entries(restoreLinks).filter(([, link]) => mapCatalog.maps[link.targetMapId])),
             },
           },
         },

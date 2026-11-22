@@ -58,7 +58,7 @@ export const RightSidebar: React.FC = () => {
   const rotateCharacter = useGameStore((s) => s.rotateCharacter);
   const applyDamage = useGameStore((s) => s.applyDamage);
   const applyHeal = useGameStore((s) => s.applyHeal);
-  const autoPlaceCharacter = useGameStore((s) => s.autoPlaceCharacter);
+  const requestPlaceCharacters = useGameStore((s) => s.requestPlaceCharacters);
   const removeCharacterFromBoard = useGameStore((s) => s.removeCharacterFromBoard);
   const openCharacterModal = useGameStore((s) => s.openCharacterModal);
   const openArsenalModal = useGameStore((s) => s.openArsenalModal);
@@ -974,7 +974,7 @@ export const RightSidebar: React.FC = () => {
                 ) : (
                   <button
                     className={styles.btnPrimaryGold}
-                    onClick={() => autoPlaceCharacter(selectedChar.id)}
+                    onClick={() => requestPlaceCharacters([selectedChar.id])}
                   >
                     <MapPin size={15} />
                     <span>Posicionar no Tabuleiro</span>

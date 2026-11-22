@@ -11,10 +11,27 @@ describe('Ligações de água profunda', () => {
   it('preserva as profundidades e só mantém ligações válidas em casas de nível 3', () => {
     const map = normalizarMapa(entrada);
     expect(map.terrain).toEqual({ '0,0': 'water_1', '1,0': 'water_2', '2,0': 'water_3', '3,0': 'water_3' });
-    expect(map.deepWaterLinks).toEqual({ '2,0': 'gruta' });
+    expect(map.deepWaterLinks).toEqual({ '2,0': { targetMapId: 'gruta', arrival: null } });
     expect(boardDoMapa(map).terrain).toEqual(map.terrain);
     expect(normalizarMapa({ ...map, terrain: { ...map.terrain, '2,0': 'water_2' } }).deepWaterLinks).toEqual({});
     expect(normalizarMapa({ nome: 'Mapa antigo', terrain: { '1,2': 'difficult' } }).deepWaterLinks).toEqual({});
+  });
+
+  it('carrega e regrava a chegada de cada casa sem afetar ligações antigas', () => {
+    const raw = {
+      ...entrada,
+      deepWaterLinks: {
+        '2,0': { targetMapId: 'gruta', arrival: { x: 5, y: 4 } },
+        '3,0': { targetMapId: 'gruta', arrival: { x: -1, y: 7 } },
+      },
+    };
+    const catalog = normalizarCatalogoMapas({ maps: [raw, { id: 'gruta', nome: 'Gruta' }] });
+    expect(catalog.maps.lago.deepWaterLinks).toEqual({
+      '2,0': { targetMapId: 'gruta', arrival: { x: 5, y: 4 } },
+      '3,0': { targetMapId: 'gruta', arrival: null },
+    });
+    expect(normalizarCatalogoMapas(JSON.parse(JSON.stringify(catalog))).maps.lago.deepWaterLinks)
+      .toEqual(catalog.maps.lago.deepWaterLinks);
   });
 
   it('inclui os dois mapas na navegação sem gerar escadas automáticas', () => {

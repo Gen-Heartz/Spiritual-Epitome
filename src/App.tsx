@@ -19,6 +19,7 @@ import { AttackEditorModal } from './components/Modals/AttackEditorModal';
 import { MatchesModal } from './components/Modals/MatchesModal';
 import { MapFloorsModal } from './components/Modals/MapFloorsModal';
 import { SettingsModal } from './components/Modals/SettingsModal';
+import { PlacementModal } from './components/Modals/PlacementModal';
 import { SpawnFichaModal } from './components/Modals/SpawnFichaModal';
 import { QuickSheetModal } from './components/Modals/QuickSheetModal';
 import styles from './App.module.css';
@@ -93,6 +94,7 @@ export const App: React.FC = () => {
           <MatchesModal />
           <MapFloorsModal />
           <SettingsModal />
+          <PlacementModal />
         </>
       )}
 

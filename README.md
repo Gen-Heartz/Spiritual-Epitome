@@ -42,6 +42,12 @@ Abra **Fichas → Criar Ficha** ou edite um personagem existente e acesse a aba 
 - Ao arrastar uma unidade que já está posicionada, o deslocamento continua livre: se houver uma rota transitável, ela é animada; se não houver, a unidade é só reposicionada, sem revelar um trajeto através da parede. Colocar uma unidade da reserva continua instantâneo.
 - A rota concluída vale **uma ação** no histórico; escadas ligadas só são acionadas no destino. `Esc` cancela uma caminhada em curso. Com a preferência de movimento reduzido do sistema, a unidade vai direto ao destino.
 
+## Pontos de spawn
+
+Em **Glossário → Locais → Mapas → Spawn**, clique em **Adicionar ponto** e marque uma ou mais casas livres no grid. Dê nomes aos pontos e use a estrela **Padrão** para escolher qual será sugerido ao adicionar uma unidade ao mapa.
+
+No Tabuleiro, escolha **Ponto de spawn** ao criar um personagem, invocar uma ficha ou posicionar uma unidade da reserva. Também é possível usar a **Primeira casa livre** ou arrastar a unidade manualmente. Se a casa escolhida estiver bloqueada, ocupada ou for pequena para a unidade, o Tabuleiro procura a área livre mais próxima. Se não houver espaço, a unidade fica na reserva. Os pontos pertencem ao mapa, não aos personagens.
+
 ## Água e ligações de queda
 
 As ferramentas de água estão em **Glossário → Locais → Mapas**, junto aos demais terrenos, e no seletor **Água** da barra do **Tabuleiro**. Os custos abaixo são por passo reto; a regra de diagonais escolhida ainda vale.
@@ -52,13 +58,16 @@ As ferramentas de água estão em **Glossário → Locais → Mapas**, junto aos
 | **2 · Nado** | Nadando, sem teste adicional | **3** |
 | **3 · Profunda** | Não pode entrar por movimento normal nem por arrasto | Bloqueada |
 
-- Para ligar uma casa de **Água 3** a outro mapa, use **Ligar queda** no editor, clique na casa profunda e escolha o destino. A ligação vale só para aquela casa e não cria uma escada de volta.
-- No **Tabuleiro**, selecione a unidade e use **Água → Registrar queda**. Clique na casa profunda. Se estiver ligada, a unidade chega a uma área livre do mapa de destino. Se não estiver ligada, ela cai no mapa atual e precisa gastar **todo o deslocamento** para sair para uma única casa adjacente válida.
-- O terreno e as ligações ficam guardados nos mapas e no **backup completo do Grimório**. As ligações só existem enquanto a casa for Água 3.
+- Para ligar **Água 3** a outro mapa, use **Navegação → Ligar queda**, clique na casa profunda e selecione o mapa de destino. Clique em **Escolher casa de chegada**, marque uma casa no grid do destino e confirme. Cada casa profunda tem sua própria ligação de ida, sem escada de retorno automática.
+- No **Tabuleiro**, selecione a unidade, use **Água → Registrar queda** e clique na casa profunda. Se estiver ligada, a unidade chega à casa marcada. Se não couber ali, chega à área livre mais próxima; se não houver espaço no destino, a queda não muda o mapa. Sem ligação, a unidade cai no mapa atual e gasta **todo o deslocamento** para sair para uma única casa adjacente válida.
+- Uma ligação sem casa marcada (inclusive dos backups antigos) usa o **spawn padrão do destino**, se definido, ou procura uma casa livre. Se o destino for editado e a casa marcada deixar de ser válida, o editor permite trocá-la.
+- Os terrenos, pontos de spawn e ligações com suas coordenadas ficam guardados nos mapas e no **backup completo do Grimório**. As ligações só existem enquanto a casa de origem for Água 3.
 
 ## Scripts
 
 ```bash
 npm install
-npm run dev      
+npm run dev      # Servidor de desenvolvimento em 0.0.0.0:5173
+npm test         # Testes unitários (Vitest)
+npm run build    # Build de produção
 ```

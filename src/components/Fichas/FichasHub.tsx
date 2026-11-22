@@ -25,9 +25,7 @@ export const FichasHub: React.FC = () => {
   const openFichaEditor = useGameStore((s) => s.openFichaEditor);
   const startJogarFichas = useGameStore((s) => s.startJogarFichas);
   const deleteFichaRecord = useGameStore((s) => s.deleteFichaRecord);
-  const spawnOrSyncFichaOnBoard = useGameStore(
-    (s) => s.spawnOrSyncFichaOnBoard
-  );
+  const sendFichasToBoard = useGameStore((s) => s.sendFichasToBoard);
   const refreshFichas = useGameStore((s) => s.refreshFichas);
   const showToast = useGameStore((s) => s.showToast);
 
@@ -88,11 +86,7 @@ export const FichasHub: React.FC = () => {
 
   const handleSendToBoard = async (e: React.MouseEvent, fichaId: string) => {
     e.stopPropagation();
-    await spawnOrSyncFichaOnBoard(fichaId, {
-      placeOnBoard: true,
-      updateExisting: true,
-    });
-    setActiveScreen('tabuleiro');
+    await sendFichasToBoard([fichaId]);
   };
 
   const isOnBoard = (fichaId: string) =>

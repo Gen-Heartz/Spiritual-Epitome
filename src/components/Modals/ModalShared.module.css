@@ -251,3 +251,20 @@
   color: #fde047;
   font-size: 12px;
 }
+
+/* Diálogos nativos novos: foco contido e fundo inativo. */
+.nativeModal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: calc(100% - 28px);
+  max-height: 90dvh;
+  color: var(--text-primary);
+}
+
+.nativeModal:not([open]) { display: none; }
+.nativeModal::backdrop { background: rgba(5, 7, 11, 0.74); }
+.nativeModal h2 { margin: 0; }
+.nativeModal .footer { flex-wrap: wrap; }
+.nativeModal .btnPrimary:disabled { opacity: 0.45; cursor: not-allowed; }

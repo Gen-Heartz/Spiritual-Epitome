@@ -67,7 +67,7 @@ export const GlossarioLocais: React.FC = () => {
             </span>
             <span className={styles.btnTitle}>Mapas</span>
             <span className={styles.btnDesc}>
-              Editor de Tabuleiro, Escadas &amp; Preset de Visão
+              Terrenos, Spawn, Ligações &amp; Visão
             </span>
           </button>
 

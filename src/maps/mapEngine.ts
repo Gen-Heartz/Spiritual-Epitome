@@ -1,7 +1,8 @@
 import { Board, Character, TerrainType } from '../types';
-import { canPlaceCharacter, cellKey, getOccupiedCells } from '../engine/geometry';
-import { isTerrainType } from '../engine/terrain';
+import { canPlaceCharacter, cellKey, getOccupiedCells, type GridPoint } from '../engine/geometry';
+import { blocksMovement, isTerrainType } from '../engine/terrain';
 import {
+  DeepWaterLink,
   GameMap,
   MAP_DEFAULT_FOG_RANGE,
   MAP_DEFAULT_HEIGHT,
@@ -10,6 +11,7 @@ import {
   MAP_MIN_SIZE,
   MapCatalog,
   MapFolder,
+  MapSpawnPoint,
   MapStair,
   StairDirection,
 } from './mapTypes';
@@ -64,6 +66,9 @@ export function criarMapaEmBranco(
     altura: clampSize(altura, MAP_DEFAULT_HEIGHT),
     terrain: {},
     stairs: [],
+    deepWaterLinks: {},
+    spawnPoints: [],
+    defaultSpawnId: null,
     fog: { mode: 'day', range: MAP_DEFAULT_FOG_RANGE, locked: false },
     placements: {},
     folderId: null,
@@ -87,6 +92,9 @@ export function mapaAPartirDoTabuleiro(
     altura: clampSize(board.height, MAP_DEFAULT_HEIGHT),
     terrain: { ...board.terrain },
     stairs: [],
+    deepWaterLinks: {},
+    spawnPoints: [],
+    defaultSpawnId: null,
     fog: { mode: 'day', range: MAP_DEFAULT_FOG_RANGE, locked: false },
     placements: {},
     folderId: null,
@@ -113,13 +121,53 @@ function normalizarEscada(raw: any): MapStair {
   };
 }
 
-/** Uma ligação de queda pertence exclusivamente a uma casa de nível 3. */
-export function filterDeepWaterLinks(raw: unknown, terrain: GameMap['terrain'], sourceId: string): Record<string, string> {
-  const links: Record<string, string> = {};
+function readMapPoint(raw: unknown): GridPoint | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { x, y } = raw as Partial<GridPoint>;
+  if (typeof x !== 'number' || typeof y !== 'number' ||
+      !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 0 || y < 0) return null;
+  return { x, y };
+}
+
+export function validMapAnchor(map: GameMap, pos: GridPoint): boolean {
+  const ponto = readMapPoint(pos);
+  return !!ponto && ponto.x < map.largura && ponto.y < map.altura &&
+    !blocksMovement(map.terrain[cellKey(ponto.x, ponto.y)] ?? 'normal');
+}
+
+/** Remove marcadores duplicados ou fora do mapa; não confunde spawn com terreno. */
+export function normalizeMapSpawns(raw: unknown, defaultId: unknown, width: number, height: number) {
+  const spawnPoints: MapSpawnPoint[] = [];
+  const ids = new Set<string>();
+  const cells = new Set<string>();
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const pos = readMapPoint(item);
+    if (!pos || pos.x >= width || pos.y >= height || typeof item.id !== 'string' || !item.id) continue;
+    const cell = cellKey(pos.x, pos.y);
+    if (cells.has(cell) || ids.has(item.id)) continue;
+    ids.add(item.id);
+    cells.add(cell);
+    const label = typeof item.label === 'string' ? item.label.trim().slice(0, 60) : '';
+    spawnPoints.push({ ...pos, id: item.id, label: label || `Spawn ${spawnPoints.length + 1}` });
+  }
+  const defaultSpawnId = typeof defaultId === 'string' && ids.has(defaultId) ? defaultId : null;
+  return { spawnPoints, defaultSpawnId };
+}
+
+export function spawnPointDoMapa(map: GameMap | null | undefined, id = map?.defaultSpawnId): MapSpawnPoint | null {
+  return id ? map?.spawnPoints?.find((point) => point.id === id) ?? null : null;
+}
+
+/** Ligações antigas guardavam somente o id do destino. A chegada segue automática até ser escolhida. */
+export function filterDeepWaterLinks(raw: unknown, terrain: GameMap['terrain'], sourceId: string): Record<string, DeepWaterLink> {
+  const links: Record<string, DeepWaterLink> = {};
   if (!raw || typeof raw !== 'object') return links;
-  for (const [cell, targetId] of Object.entries(raw)) {
-    if (terrain[cell] === 'water_3' && typeof targetId === 'string' && targetId && targetId !== sourceId) {
-      links[cell] = targetId;
+  for (const [cell, value] of Object.entries(raw)) {
+    if (terrain[cell] !== 'water_3') continue;
+    const data = typeof value === 'string' ? { targetMapId: value, arrival: null } : value;
+    const targetMapId = data?.targetMapId;
+    if (typeof targetMapId === 'string' && targetMapId && targetMapId !== sourceId) {
+      links[cell] = { targetMapId, arrival: readMapPoint(data.arrival) };
     }
   }
   return links;
@@ -187,6 +235,7 @@ export function normalizarMapa(raw: any, idFallback?: string): GameMap {
     terrain,
     stairs,
     deepWaterLinks: filterDeepWaterLinks(raw.deepWaterLinks, terrain, id),
+    ...normalizeMapSpawns(raw.spawnPoints, raw.defaultSpawnId, largura, altura),
     fog: { mode, range, locked: fogRaw.locked === true },
     placements,
     folderId:
@@ -251,7 +300,7 @@ export function mapasDaPasta(
 function linkedMapIds(map: GameMap): string[] {
   return [
     ...map.stairs.flatMap((stair) => stair.targetMapId ? [stair.targetMapId] : []),
-    ...Object.values(map.deepWaterLinks ?? {}),
+    ...Object.values(map.deepWaterLinks ?? {}).map((link) => link.targetMapId),
   ];
 }
 
@@ -436,34 +485,36 @@ export function resolverChegada(
   return null;
 }
 
-/** Primeira célula livre em espiral a partir de uma posição. */
+/** Sem origem, busca em ordem de leitura; com origem, busca em volta da casa pedida. */
 export function primeiraCelulaLivre(
   board: Board,
   characters: Record<string, Character>,
   unidade: Character,
-  origem: { x: number; y: number }
-): { x: number; y: number } | null {
+  origem?: GridPoint | null
+): GridPoint | null {
+  const cabe = (x: number, y: number) =>
+    canPlaceCharacter(board, characters, { x, y }, unidade.width, unidade.height, unidade.id);
+  const maxX = board.width - unidade.width;
+  const maxY = board.height - unidade.height;
+  if (maxX < 0 || maxY < 0) return null;
+  if (!origem) {
+    for (let y = 0; y <= maxY; y++) {
+      for (let x = 0; x <= maxX; x++) {
+        if (cabe(x, y)) return { x, y };
+      }
+    }
+    return null;
+  }
+
+  // Se o mapa encolheu, conserva o ponto como referência no limite mais próximo.
+  const cx = Math.min(board.width - 1, Math.max(0, origem.x));
+  const cy = Math.min(board.height - 1, Math.max(0, origem.y));
   const maxRaio = Math.max(board.width, board.height);
   for (let raio = 0; raio <= maxRaio; raio++) {
-    for (let dy = -raio; dy <= raio; dy++) {
-      for (let dx = -raio; dx <= raio; dx++) {
-        if (raio > 0 && Math.abs(dx) !== raio && Math.abs(dy) !== raio) continue;
-        const pos = { x: origem.x + dx, y: origem.y + dy };
-        if (pos.x < 0 || pos.y < 0) continue;
-        if (pos.x + unidade.width > board.width) continue;
-        if (pos.y + unidade.height > board.height) continue;
-        if (
-          canPlaceCharacter(
-            board,
-            characters,
-            pos,
-            unidade.width,
-            unidade.height,
-            unidade.id
-          )
-        ) {
-          return pos;
-        }
+    for (let y = Math.max(0, cy - raio); y <= Math.min(maxY, cy + raio); y++) {
+      for (let x = Math.max(0, cx - raio); x <= Math.min(maxX, cx + raio); x++) {
+        if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) !== raio) continue;
+        if (cabe(x, y)) return { x, y };
       }
     }
   }
