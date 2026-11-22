@@ -35,32 +35,9 @@ Abra **Fichas → Criar Ficha** ou edite um personagem existente e acesse a aba 
 - Desmarcar uma habilidade devolve seu custo. Desvincular a energia da habilidade externa também desmarca essa habilidade e libera seus 3 pontos. Ao trocar de linhagem, as habilidades da antiga raiz ficam arquivadas sem custo enquanto ela estiver inativa; se a habilidade externa passar a pertencer à nova raiz, ela passa a ser uma habilidade própria de 1 ponto.
 - No editor, use **Salvar Ficha**. Em **Jogar** e **Ficha Rápida**, vale o salvamento automático. Os registros acompanham os backups do Grimório. Backups da primeira versão da árvore mantêm a primeira habilidade externa que estava vinculada; as demais ficam arquivadas. Se uma ficha antiga ou uma redução de nível deixar o gasto acima do limite, as escolhas são preservadas, mas novas compras ficam bloqueadas até haver saldo.
 
-## Caminhada e visão no Tabuleiro
-
-- Dê um **clique duplo no personagem** ou use **Mover pelo Tabuleiro**. Ao escolher uma casa destacada, o personagem percorre a rota exibida no grid, casa por casa, respeitando o alcance, o terreno e as outras unidades. Os números mostram o custo acumulado para chegar a cada casa alcançável, mesmo com o zoom afastado.
-- No modo **Exploração** (noite), a névoa segue a unidade que caminha e recalcula a área visível a cada casa. O alcance de visão e o bloqueio por paredes continuam valendo. Em repouso, a visão volta a usar a unidade selecionada (ou a primeira posicionada).
-- Ao arrastar uma unidade que já está posicionada, o deslocamento continua livre: se houver uma rota transitável, ela é animada; se não houver, a unidade é só reposicionada, sem revelar um trajeto através da parede. Colocar uma unidade da reserva continua instantâneo.
-- A rota concluída vale **uma ação** no histórico; escadas ligadas só são acionadas no destino. `Esc` cancela uma caminhada em curso. Com a preferência de movimento reduzido do sistema, a unidade vai direto ao destino.
-
-## Água e ligações de queda
-
-As ferramentas de água estão em **Glossário → Locais → Mapas**, junto aos demais terrenos, e no seletor **Água** da barra do **Tabuleiro**. Os custos abaixo são por passo reto; a regra de diagonais escolhida ainda vale.
-
-| Nível | Como atravessar | Custo de movimento |
-| --- | --- | --- |
-| **1 · Rasa** | Caminhando | **2**, igual ao terreno difícil |
-| **2 · Nado** | Nadando, sem teste adicional | **3** |
-| **3 · Profunda** | Não pode entrar por movimento normal nem por arrasto | Bloqueada |
-
-- Para ligar uma casa de **Água 3** a outro mapa, use **Ligar queda** no editor, clique na casa profunda e escolha o destino. A ligação vale só para aquela casa e não cria uma escada de volta.
-- No **Tabuleiro**, selecione a unidade e use **Água → Registrar queda**. Clique na casa profunda. Se estiver ligada, a unidade chega a uma área livre do mapa de destino. Se não estiver ligada, ela cai no mapa atual e precisa gastar **todo o deslocamento** para sair para uma única casa adjacente válida.
-- O terreno e as ligações ficam guardados nos mapas e no **backup completo do Grimório**. As ligações só existem enquanto a casa for Água 3.
-
 ## Scripts
 
 ```bash
 npm install
 npm run dev      # Servidor de desenvolvimento em 0.0.0.0:5173
-npm test         # Testes unitários (Vitest)
-npm run build    # Build de produção
 ```
