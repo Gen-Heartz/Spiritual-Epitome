@@ -1,5 +1,6 @@
 import { Board, Character, TerrainType } from '../types';
 import { canPlaceCharacter, cellKey, getOccupiedCells } from '../engine/geometry';
+import { isTerrainType } from '../engine/terrain';
 import {
   GameMap,
   MAP_DEFAULT_FOG_RANGE,
@@ -112,6 +113,18 @@ function normalizarEscada(raw: any): MapStair {
   };
 }
 
+/** Uma ligação de queda pertence exclusivamente a uma casa de nível 3. */
+export function filterDeepWaterLinks(raw: unknown, terrain: GameMap['terrain'], sourceId: string): Record<string, string> {
+  const links: Record<string, string> = {};
+  if (!raw || typeof raw !== 'object') return links;
+  for (const [cell, targetId] of Object.entries(raw)) {
+    if (terrain[cell] === 'water_3' && typeof targetId === 'string' && targetId && targetId !== sourceId) {
+      links[cell] = targetId;
+    }
+  }
+  return links;
+}
+
 /** Normaliza um mapa vindo do banco local ou de um ficheiro importado. */
 export function normalizarMapa(raw: any, idFallback?: string): GameMap {
   const base = criarMapaEmBranco();
@@ -124,15 +137,13 @@ export function normalizarMapa(raw: any, idFallback?: string): GameMap {
 
   // Só mantém terreno dentro dos limites do mapa
   const terrain: Record<string, TerrainType> = {};
-  const rawTerrain = (raw.terrain || {}) as Record<string, TerrainType>;
-  for (const [k, v] of Object.entries(rawTerrain)) {
-    if (v !== 'impassable' && v !== 'difficult' && v !== 'normal') continue;
+  for (const [k, v] of Object.entries(raw.terrain || {})) {
+    if (!isTerrainType(v) || v === 'normal') continue;
     const [xs, ys] = k.split(',');
     const x = Number(xs);
     const y = Number(ys);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || k !== cellKey(x, y)) continue;
     if (x < 0 || y < 0 || x >= largura || y >= altura) continue;
-    if (v === 'normal') continue;
     terrain[k] = v;
   }
 
@@ -166,14 +177,16 @@ export function normalizarMapa(raw: any, idFallback?: string): GameMap {
   const criadoEm =
     typeof raw.criadoEm === 'number' ? raw.criadoEm : Date.now();
 
+  const id = String(raw.id || idFallback || base.id);
   return {
-    id: String(raw.id || idFallback || base.id),
+    id,
     nome: String(raw.nome ?? raw.name ?? 'Mapa').trim() || 'Mapa',
     descricao: String(raw.descricao ?? raw.description ?? ''),
     largura,
     altura,
     terrain,
     stairs,
+    deepWaterLinks: filterDeepWaterLinks(raw.deepWaterLinks, terrain, id),
     fog: { mode, range, locked: fogRaw.locked === true },
     placements,
     folderId:
@@ -235,9 +248,16 @@ export function mapasDaPasta(
   return listarMapas(catalog).filter((m) => (m.folderId ?? null) === folderId);
 }
 
+function linkedMapIds(map: GameMap): string[] {
+  return [
+    ...map.stairs.flatMap((stair) => stair.targetMapId ? [stair.targetMapId] : []),
+    ...Object.values(map.deepWaterLinks ?? {}),
+  ];
+}
+
 /**
- * Componente de mapas ligados por escadas (ida e/ou volta), a partir de um mapa.
- * Serve de fallback quando o mapa ainda não está numa pasta.
+ * Mapas ligados por escadas ou quedas, navegáveis no mesmo conjunto.
+ * A ligação de queda é de ida: só a lista de navegação é compartilhada.
  */
 export function componenteDeMapas(
   catalog: MapCatalog,
@@ -249,16 +269,15 @@ export function componenteDeMapas(
   while (fila.length > 0) {
     const atual = catalog.maps[fila.shift() as string];
     if (!atual) continue;
-    for (const st of atual.stairs) {
-      if (!st.targetMapId || vistos.has(st.targetMapId)) continue;
-      if (!catalog.maps[st.targetMapId]) continue;
-      vistos.add(st.targetMapId);
-      fila.push(st.targetMapId);
+    for (const targetId of linkedMapIds(atual)) {
+      if (vistos.has(targetId) || !catalog.maps[targetId]) continue;
+      vistos.add(targetId);
+      fila.push(targetId);
     }
     // Ligações inversas (mapas que apontam para este)
     for (const m of Object.values(catalog.maps)) {
       if (vistos.has(m.id)) continue;
-      if (m.stairs.some((st) => st.targetMapId === atual.id)) {
+      if (linkedMapIds(m).includes(atual.id)) {
         vistos.add(m.id);
         fila.push(m.id);
       }
@@ -271,7 +290,7 @@ export function componenteDeMapas(
 
 /**
  * Mapas que fazem sentido mostrar no jogo para o mapa ativo:
- * a pasta (se existir) ou, sem pasta, os mapas ligados por escadas.
+ * a pasta (se existir) ou, sem pasta, os mapas ligados.
  */
 export function mapasDoConjunto(
   catalog: MapCatalog,
@@ -307,7 +326,7 @@ export function vizinhosDeAndar(
 }
 
 /**
- * Garante que mapas ligados por escadas ficam na mesma pasta.
+ * Agrupa mapas ligados por escadas ou quedas.
  * Só cria pasta quando os dois mapas ainda não têm nenhuma.
  */
 export function agruparPastasLigadas(catalog: MapCatalog): MapCatalog {
@@ -315,9 +334,8 @@ export function agruparPastasLigadas(catalog: MapCatalog): MapCatalog {
   const maps = { ...catalog.maps };
 
   for (const origem of Object.values(maps)) {
-    for (const st of origem.stairs) {
-      const destinoId = st.targetMapId;
-      if (!destinoId || destinoId === origem.id) continue;
+    for (const destinoId of linkedMapIds(origem)) {
+      if (destinoId === origem.id) continue;
       const destino = maps[destinoId];
       if (!destino) continue;
 

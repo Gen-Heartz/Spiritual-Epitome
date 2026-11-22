@@ -13,7 +13,8 @@ export enum Direction {
   NorthWest = 7,
 }
 
-export type TerrainType = 'normal' | 'impassable' | 'difficult';
+export type WaterTerrain = 'water_1' | 'water_2' | 'water_3';
+export type TerrainType = 'normal' | 'impassable' | 'difficult' | WaterTerrain;
 
 export type ImpactZone = 'red' | 'orange' | 'yellow';
 
@@ -216,12 +217,7 @@ export interface AppState {
 
 // === Tipos Auxiliares de UI e Resolução ===
 
-export type ActiveTool =
-  | 'select'
-  | 'terrain_normal'
-  | 'terrain_difficult'
-  | 'terrain_impassable'
-  | 'los_ruler';
+export type ActiveTool = 'select' | `terrain_${TerrainType}` | 'water_fall' | 'los_ruler';
 
 export interface ReachableCell {
   x: number;

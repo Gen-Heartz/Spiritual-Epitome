@@ -10,7 +10,9 @@ import {
   getOccupiedCells,
   getTerrainAt,
   GridPoint,
+  isInDeepWater,
 } from './geometry';
+import { blocksMovement, TERRAIN_EXTRA } from './terrain';
 
 const NEIGHBOR_DELTAS: Array<{ dx: number; dy: number; isDiagonal: boolean }> = [
   { dx: 0, dy: -1, isDiagonal: false },
@@ -27,6 +29,7 @@ interface SearchNode {
   x: number;
   y: number;
   cost: number;
+  priority: number;
   diagCount: number;
   path: GridPoint[];
 }
@@ -35,7 +38,7 @@ interface SearchNode {
  * Calcula todos os quadrados alcançáveis por um personagem usando busca em largura
  * ponderada por custo (Dijkstra/BFS com custo de terreno), respeitando:
  * - Obstáculos impassáveis (bloqueiam passagem, inclusive aperto diagonal duplo)
- * - Terreno difícil (custa 2 unidades de movimento)
+ * - Difícil e água rasa (+1), nado (+2) e água profunda (não permite entrar)
  * - Outros personagens (não podem ser atravessados)
  * - Criaturas grandes (verifica toda a área width × height em cada passo)
  * - Regra diagonal: 1 quadrado (Chebyshev) ou Alternada 1-2-1-2
@@ -46,13 +49,49 @@ export function calculateReachableCells(
   character: Character,
   diagonalRule: DiagonalRule = 'chebyshev'
 ): Map<string, ReachableCell> {
-  const result = new Map<string, ReachableCell>();
-  if (!character.position || character.movement <= 0) {
-    return result;
-  }
+  return searchMovement(board, characters, character, diagonalRule, character.movement);
+}
 
-  const maxMove = character.movement;
+/**
+ * O arrasto livre continua sem limite de deslocamento. Quando há uma rota
+ * caminhável, usa-a para animar; quando não há, o arrasto é só reposicionamento.
+ */
+export function findFreeMovePath(
+  board: Board,
+  characters: Record<string, Character>,
+  character: Character,
+  destination: GridPoint,
+  diagonalRule: DiagonalRule = 'chebyshev'
+): GridPoint[] | null {
+  if (!character.position || !canPlaceCharacter(
+    board, characters, destination, character.width, character.height, character.id
+  )) return null;
+
+  return searchMovement(board, characters, character, diagonalRule, Infinity, destination)
+    .get(cellKey(destination.x, destination.y))?.path ?? null;
+}
+
+function searchMovement(
+  board: Board,
+  characters: Record<string, Character>,
+  character: Character,
+  diagonalRule: DiagonalRule,
+  maxMove: number,
+  destination?: GridPoint
+): Map<string, ReachableCell> {
+  const result = new Map<string, ReachableCell>();
+  if (!character.position || maxMove <= 0) return result;
+
   const start = character.position;
+  // Uma queda sem ligação deixa a unidade na água profunda. A saída tática
+  // é apenas para uma casa adjacente legal e consome todo o deslocamento.
+  const escapingDeepWater = !destination && isInDeepWater(board, character);
+  if (destination && start.x === destination.x && start.y === destination.y) return result;
+  // Busca com um alvo conhecido: A* com um limite inferior do custo (cada passo
+  // custa ao menos 1). Sem alvo a heurística vale 0: é a busca original por alcance.
+  const heuristic = (x: number, y: number) => destination
+    ? Math.max(Math.abs(destination.x - x), Math.abs(destination.y - y))
+    : 0;
 
   // Pré-calcula quadrados ocupados por outros personagens para checagem O(1)
   const occupiedByOthers = new Set<string>();
@@ -76,7 +115,7 @@ export function calculateReachableCells(
       for (let j = 0; j < character.height; j++) {
         const cx = px + i;
         const cy = py + j;
-        if (getTerrainAt(board, cx, cy) === 'impassable') return false;
+        if (blocksMovement(getTerrainAt(board, cx, cy))) return false;
         if (occupiedByOthers.has(cellKey(cx, cy))) return false;
       }
     }
@@ -84,14 +123,14 @@ export function calculateReachableCells(
   };
 
   const getFootprintTerrainPenalty = (px: number, py: number): number => {
+    let extra = 0;
     for (let i = 0; i < character.width; i++) {
       for (let j = 0; j < character.height; j++) {
-        if (getTerrainAt(board, px + i, py + j) === 'difficult') {
-          return 1; // +1 além do custo base 1 => total 2 em passo normal
-        }
+        // Usa a maior penalidade na área, sem multiplicá-la pelo tamanho da criatura.
+        extra = Math.max(extra, TERRAIN_EXTRA[getTerrainAt(board, px + i, py + j)] ?? 0);
       }
     }
-    return 0;
+    return extra;
   };
 
   // No modo alternado 1-2-1-2, a paridade de diagonais importa para transições futuras
@@ -101,6 +140,7 @@ export function calculateReachableCells(
       x: start.x,
       y: start.y,
       cost: 0,
+      priority: heuristic(start.x, start.y),
       diagCount: 0,
       path: [{ x: start.x, y: start.y }],
     },
@@ -108,14 +148,23 @@ export function calculateReachableCells(
   bestState.set(`${start.x},${start.y},0`, 0);
 
   while (queue.length > 0) {
-    // Extrai nó de menor custo
+    // Empates da busca com alvo priorizam avançar em direção a ele. Sem alvo
+    // a ordem de exploração original é preservada (inclusive no caminho exibido).
     let bestIdx = 0;
     for (let i = 1; i < queue.length; i++) {
-      if (queue[i].cost < queue[bestIdx].cost) {
+      const a = queue[i];
+      const b = queue[bestIdx];
+      if (a.priority < b.priority || (destination && a.priority === b.priority && a.cost > b.cost)) {
         bestIdx = i;
       }
     }
     const current = queue.splice(bestIdx, 1)[0];
+    if (destination && current.x === destination.x && current.y === destination.y) {
+      result.set(cellKey(current.x, current.y), {
+        x: current.x, y: current.y, cost: current.cost, path: current.path,
+      });
+      return result;
+    }
 
     for (const delta of NEIGHBOR_DELTAS) {
       const nx = current.x + delta.dx;
@@ -139,9 +188,9 @@ export function calculateReachableCells(
       }
 
       const terrainExtra = getFootprintTerrainPenalty(nx, ny);
-      const nextCost = current.cost + baseStepCost + terrainExtra;
-
-      if (nextCost > maxMove) continue;
+      const cost = current.cost + baseStepCost + terrainExtra;
+      if (cost > maxMove) continue;
+      const nextCost = escapingDeepWater ? maxMove : cost;
 
       const parity = diagonalRule === 'alternating' ? nextDiagCount % 2 : 0;
       const stateKey = `${nx},${ny},${parity}`;
@@ -153,7 +202,7 @@ export function calculateReachableCells(
 
       const nextPath = [...current.path, { x: nx, y: ny }];
       const cellId = cellKey(nx, ny);
-      if (!(nx === start.x && ny === start.y)) {
+      if (!destination && !(nx === start.x && ny === start.y)) {
         const existing = result.get(cellId);
         if (!existing || nextCost < existing.cost) {
           result.set(cellId, {
@@ -165,10 +214,12 @@ export function calculateReachableCells(
         }
       }
 
+      if (escapingDeepWater) continue;
       queue.push({
         x: nx,
         y: ny,
         cost: nextCost,
+        priority: nextCost + heuristic(nx, ny),
         diagCount: nextDiagCount,
         path: nextPath,
       });

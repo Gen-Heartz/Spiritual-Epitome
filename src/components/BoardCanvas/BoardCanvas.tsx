@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Moon, X } from 'lucide-react';
-import { useGameStore } from '../../store/useGameStore';
+import { useGameStore, type GameStore } from '../../store/useGameStore';
 import {
   canPlaceCharacter,
   cellKey,
@@ -11,17 +11,21 @@ import {
   getVisualCenter,
   GridPoint,
   gridDistance,
+  isInDeepWater,
   isWithinBoard,
   minDistanceFromCharacterToPoint,
   vectorToDirection,
 } from '../../engine/geometry';
-import { calculateReachableCells } from '../../engine/movement';
+import { calculateReachableCells, findFreeMovePath } from '../../engine/movement';
+import { sampleMovementFrame, type MovementFrame } from '../../engine/movementAnimation';
+import { isWaterTerrain, terrainDescription, terrainForTool } from '../../engine/terrain';
 import { hasCreatureToCellLoS, traceBresenhamLine } from '../../engine/los';
 import { projectAttackOnBoard } from '../../engine/rotation';
 import {
   alcanceVisaoDaUnidade,
   calcularVisaoDaUnidade,
   nevoaAtiva,
+  type VisionResult,
 } from '../../engine/vision';
 import {
   getCachedImageElement,
@@ -30,6 +34,7 @@ import {
 import { Direction, ImpactZone, TerrainType } from '../../types';
 import { MapStair } from '../../maps/mapTypes';
 import { escadaSobUnidade, simboloDirecao } from '../../maps/mapEngine';
+import { drawMovementCosts, drawWaterTile } from './terrainRendering';
 import styles from './BoardCanvas.module.css';
 
 const CELL_SIZE = 56;
@@ -40,6 +45,30 @@ interface Camera {
   offsetX: number;
   offsetY: number;
   zoom: number;
+}
+
+interface BoardWalk {
+  characterId: string;
+  path: readonly GridPoint[];
+  startedAt: number | null;
+  scene: Pick<GameStore, 'activeMatchId' | 'activeMapId' | 'appState'>;
+  visionCache: { cell: GridPoint; range: number; result: VisionResult } | null;
+}
+
+function canContinueWalk(walk: BoardWalk, current: GameStore): boolean {
+  const origin = walk.scene.appState;
+  const next = current.appState;
+  return (
+    current.activeScreen === 'tabuleiro' &&
+    current.activeMatchId === walk.scene.activeMatchId &&
+    current.activeMapId === walk.scene.activeMapId &&
+    current.activeTool === 'select' &&
+    !current.attackTargeting && !current.movementModeCharacterId &&
+    next.board === origin.board &&
+    next.characters === origin.characters &&
+    next.history === origin.history &&
+    next.settings.diagonalRule === origin.settings.diagonalRule
+  );
 }
 
 export const BoardCanvas: React.FC = () => {
@@ -59,6 +88,9 @@ export const BoardCanvas: React.FC = () => {
   const zoomStepRequest = useGameStore((s) => s.zoomStepRequest);
 
   const setSelectedCharacter = useGameStore((s) => s.setSelectedCharacter);
+  const setActiveTool = useGameStore((s) => s.setActiveTool);
+  const fallIntoWater = useGameStore((s) => s.fallIntoWater);
+  const showToast = useGameStore((s) => s.showToast);
   const enterMovementMode = useGameStore((s) => s.enterMovementMode);
   const cancelActiveModes = useGameStore((s) => s.cancelActiveModes);
   const moveCharacter = useGameStore((s) => s.moveCharacter);
@@ -73,8 +105,13 @@ export const BoardCanvas: React.FC = () => {
   const setShowZoneLegend = useGameStore((s) => s.setShowZoneLegend);
   const setCameraZoomPercent = useGameStore((s) => s.setCameraZoomPercent);
 
+  const paintTerrain = terrainForTool(activeTool);
+  const falling = activeTool === 'water_fall';
+
   const cameraRef = useRef<Camera>({ offsetX: 80, offsetY: 60, zoom: 1 });
-  const rafPendingRef = useRef<boolean>(false);
+  const frameRef = useRef<number | null>(null);
+  const walkRef = useRef<BoardWalk | null>(null);
+  const [walkingCharacterId, setWalkingCharacterId] = useState<string | null>(null);
 
   const [hoveredCell, setHoveredCell] = useState<GridPoint | null>(null);
   const [isPanningUi, setIsPanningUi] = useState(false);
@@ -220,8 +257,8 @@ export const BoardCanvas: React.FC = () => {
   );
 
   // === Névoa de Visão (Exploração) ===
-  // Só calcula a área visível a partir da unidade selecionada; não altera
-  // posições, terrenos ou dados das unidades — é apenas camada visual.
+  // Em repouso usa a unidade selecionada. Durante a caminhada, o Canvas
+  // atualiza a visão a partir da casa que a unidade atravessa.
   const fogEnabled = nevoaAtiva(appState.settings);
   const fogRangeMode = appState.settings.fogRangeMode ?? 'global';
   const fogGlobalRange = appState.settings.fogGlobalRange ?? 8;
@@ -287,18 +324,67 @@ export const BoardCanvas: React.FC = () => {
   }, [selectedCharacterId, appState.characters, mapaAtivo]);
 
   // === Renderização Sob Demanda (Dirty Flag — Parte 3.4) ===
-  const drawRef = useRef<() => void>(() => {});
+  const drawRef = useRef<(time: number) => void>(() => {});
 
   const requestRedraw = useCallback(() => {
-    if (rafPendingRef.current) return;
-    rafPendingRef.current = true;
-    requestAnimationFrame(() => {
-      rafPendingRef.current = false;
-      drawRef.current();
+    if (frameRef.current !== null) return;
+    frameRef.current = requestAnimationFrame((time) => {
+      frameRef.current = null;
+      drawRef.current(time);
     });
   }, []);
 
-  drawRef.current = () => {
+  const stopWalk = useCallback(() => {
+    if (!walkRef.current) return false;
+    walkRef.current = null;
+    setWalkingCharacterId(null);
+    requestRedraw();
+    return true;
+  }, [requestRedraw]);
+
+  useEffect(() => () => {
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+    frameRef.current = null;
+    walkRef.current = null;
+  }, []);
+
+  const moveOnBoard = useCallback((characterId: string, to: GridPoint, tacticalPath?: readonly GridPoint[]) => {
+    if (walkRef.current) return;
+    const current = useGameStore.getState();
+    const { board, characters, settings } = current.appState;
+    const unit = characters[characterId];
+    const from = unit?.position;
+    if (!from) return;
+
+    // Uma prévia que partiu de outra casa já não é válida.
+    if (tacticalPath?.length && (tacticalPath[0].x !== from.x || tacticalPath[0].y !== from.y)) return;
+
+    const canAnimate = current.activeTool === 'select' && !current.attackTargeting &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const path = canAnimate
+      ? tacticalPath ?? findFreeMovePath(board, characters, unit, to, settings.diagonalRule)
+      : null;
+
+    // O arrasto sem rota transitável continua sendo um reposicionamento livre.
+    if (!path || path.length < 2) {
+      moveCharacter(characterId, to);
+      return;
+    }
+
+    walkRef.current = {
+      characterId,
+      path,
+      startedAt: null,
+      scene: { activeMatchId: current.activeMatchId, activeMapId: current.activeMapId, appState: current.appState },
+      visionCache: null,
+    };
+    lastClickRef.current = null;
+    setWalkingCharacterId(characterId);
+    enterMovementMode(null);
+    requestRedraw();
+  }, [enterMovementMode, moveCharacter, requestRedraw]);
+
+  drawRef.current = (time) => {
     const canvas = canvasRef.current;
     const wrapper = wrapperRef.current;
     if (!canvas || !wrapper) return;
@@ -317,6 +403,36 @@ export const BoardCanvas: React.FC = () => {
 
     const cam = cameraRef.current;
     const { board, characters, combat, settings } = appState;
+    const walk = walkRef.current;
+    let walkFrame: MovementFrame | null = null;
+    if (walk) {
+      if (!canContinueWalk(walk, useGameStore.getState())) {
+        stopWalk();
+      } else {
+        walk.startedAt ??= time;
+        walkFrame = sampleMovementFrame(walk.path, time - walk.startedAt);
+      }
+    }
+    const walkerId = walkFrame && walk ? walk.characterId : null;
+    let frameVision = vision;
+    if (walk && walkFrame && fogEnabled) {
+      const walker = characters[walk.characterId];
+      if (walker) {
+        const cell = walkFrame.visionCell;
+        const range = alcanceVisaoDaUnidade(walker, fogRangeMode, fogGlobalRange);
+        // Não recalcula linha de visão a cada frame: só ao mudar de casa ou alcance.
+        if (walk.visionCache?.cell !== cell || walk.visionCache.range !== range) {
+          walk.visionCache = {
+            cell,
+            range,
+            result: calcularVisaoDaUnidade(board, { ...walker, position: cell }, range, settings.diagonalRule),
+          };
+        }
+        frameVision = walk.visionCache.result;
+      }
+    }
+    const displayPosition = (characterId: string, logicalPosition: GridPoint) =>
+      characterId === walkerId && walkFrame ? walkFrame.position : logicalPosition;
     const boardPixelW = board.width * CELL_SIZE;
     const boardPixelH = board.height * CELL_SIZE;
     const inter = interactionRef.current;
@@ -425,6 +541,12 @@ export const BoardCanvas: React.FC = () => {
           ctx.arc(px + dx, py + dy, 2.2, 0, Math.PI * 2);
           ctx.fill();
         }
+      } else if (isWaterTerrain(type)) {
+        drawWaterTile(
+          ctx, px, py, CELL_SIZE, type,
+          type === 'water_3' && !!mapaAtivo?.deepWaterLinks?.[k],
+          type === 'water_3' && falling
+        );
       }
     }
 
@@ -685,20 +807,6 @@ export const BoardCanvas: React.FC = () => {
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
         ctx.lineWidth = 1.25;
         ctx.strokeRect(px + 2, py + 2, CELL_SIZE - 4, CELL_SIZE - 4);
-
-        // Exibe custo de movimento no quadrado alcançável (Parte 6.4)
-        if (cam.zoom >= 0.5) {
-          ctx.fillStyle = 'rgba(12, 18, 28, 0.78)';
-          ctx.beginPath();
-          ctx.roundRect(px + CELL_SIZE - 21, py + CELL_SIZE - 19, 17, 15, 3);
-          ctx.fill();
-
-          ctx.fillStyle = '#bae6fd';
-          ctx.font = '700 10.5px Inter, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(String(cell.cost), px + CELL_SIZE - 12.5, py + CELL_SIZE - 11);
-        }
       }
 
       // Trilha do caminho ao passar o mouse sobre um destino válido
@@ -748,7 +856,7 @@ export const BoardCanvas: React.FC = () => {
 
       const isBeingDragged =
         inter.mode === 'dragging_char' && inter.targetCharId === ch.id;
-      const pos = ch.position;
+      const pos = displayPosition(ch.id, ch.position);
       const areaX = pos.x * CELL_SIZE;
       const areaY = pos.y * CELL_SIZE;
       const areaW = ch.width * CELL_SIZE;
@@ -898,7 +1006,7 @@ export const BoardCanvas: React.FC = () => {
     // =========================================================================
     if (hCell && inter.mode === 'idle') {
       const hoveredChar = getCharacterAtCell(characters, hCell.x, hCell.y);
-      if (hoveredChar && hoveredChar.position) {
+      if (hoveredChar?.position && hoveredChar.id !== walkerId) {
         const { cx } = getVisualCenter(
           hoveredChar.position,
           hoveredChar.width,
@@ -1029,7 +1137,7 @@ export const BoardCanvas: React.FC = () => {
     // =========================================================================
     if (selectedCharacterId && characters[selectedCharacterId]?.position) {
       const sel = characters[selectedCharacterId];
-      const pos = sel.position!;
+      const pos = displayPosition(sel.id, sel.position!);
       const sx = pos.x * CELL_SIZE;
       const sy = pos.y * CELL_SIZE;
       const sw = sel.width * CELL_SIZE;
@@ -1105,7 +1213,7 @@ export const BoardCanvas: React.FC = () => {
       inter.mode !== 'external_drag'
     ) {
       ctx.strokeStyle =
-        activeTool.startsWith('terrain_')
+        paintTerrain || falling
           ? 'rgba(250, 204, 21, 0.85)'
           : 'rgba(226, 232, 240, 0.28)';
       ctx.lineWidth = 1.5;
@@ -1122,8 +1230,8 @@ export const BoardCanvas: React.FC = () => {
     // Puramente visual: escurece os quadrados fora do alcance de visão da
     // unidade de referência. Não altera dados, posições nem interações.
     // =========================================================================
-    if (fogEnabled && vision) {
-      const { visible, edge } = vision;
+    if (fogEnabled && frameVision) {
+      const { visible, edge } = frameVision;
       const escuridao = `rgba(4, 6, 10, ${fogIntensity})`;
       const orla = `rgba(4, 6, 10, ${Math.max(0, fogIntensity - 0.28)})`;
 
@@ -1197,6 +1305,21 @@ export const BoardCanvas: React.FC = () => {
 
       ctx.restore();
     }
+    // Custos por cima das demais marcações, com o mesmo recorte de visão.
+    if (reachableMap && movementModeCharacterId) {
+      drawMovementCosts(ctx, reachableMap.values(), CELL_SIZE, cam.zoom, frameVision?.visible);
+    }
+
+    if (walk && walkFrame) {
+      if (walkFrame.finished) {
+        // Uma única jogada no histórico/IndexedDB. Se o destino for uma
+        // escada, o mapa só troca depois de chegar à última casa da rota.
+        stopWalk();
+        moveCharacter(walk.characterId, walk.path[walk.path.length - 1]);
+      } else {
+        requestRedraw();
+      }
+    }
   };
 
   // Centralizar e ajustar câmera ao tamanho do container (Parte 3.3)
@@ -1257,10 +1380,12 @@ export const BoardCanvas: React.FC = () => {
     selectedCharacterId,
     activeTool,
     movementModeCharacterId,
+    walkingCharacterId,
     attackTargeting,
     reachableMap,
     projectedAttack,
     activeMapStairs,
+    mapaAtivo?.deepWaterLinks,
     requestRedraw,
   ]);
 
@@ -1288,13 +1413,15 @@ export const BoardCanvas: React.FC = () => {
 
       if (e.key === 'Escape') {
         interactionRef.current.mode = 'idle';
-        cancelActiveModes();
+        setIsPanningUi(false);
+        if (!stopWalk()) cancelActiveModes();
         requestRedraw();
         return;
       }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
+        if (stopWalk() && !e.shiftKey) return;
         if (e.shiftKey) {
           useGameStore.getState().redo();
         } else {
@@ -1305,6 +1432,7 @@ export const BoardCanvas: React.FC = () => {
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
+        stopWalk();
         useGameStore.getState().redo();
         return;
       }
@@ -1336,7 +1464,7 @@ export const BoardCanvas: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cancelActiveModes, centerCamera, requestRedraw]);
+  }, [cancelActiveModes, centerCamera, requestRedraw, stopWalk]);
 
   // Zoom com scroll centrado no cursor (Parte 3.3: 0,25× a 4×)
   useEffect(() => {
@@ -1391,19 +1519,27 @@ export const BoardCanvas: React.FC = () => {
       return;
     }
 
-    if (e.button !== 0) return;
+    if (e.button !== 0 || walkRef.current) return;
 
-    // Ferramentas de Pintura de Terreno
-    if (activeTool.startsWith('terrain_')) {
+    if (falling) {
       if (!isWithinBoard(appState.board, gx, gy)) return;
-      const tType: TerrainType =
-        activeTool === 'terrain_impassable'
-          ? 'impassable'
-          : activeTool === 'terrain_difficult'
-          ? 'difficult'
-          : 'normal';
+      const clicked = getCharacterAtCell(appState.characters, gx, gy);
+      const selected = selectedCharacterId ? appState.characters[selectedCharacterId] : null;
+      const deep = getTerrainAt(appState.board, gx, gy) === 'water_3';
+      if (clicked && (!deep || !selected?.position)) {
+        setSelectedCharacter(clicked.id);
+      } else if (selected?.position && deep) {
+        if (fallIntoWater(selected.id, { x: gx, y: gy })) setActiveTool('select');
+      } else {
+        showToast(selected?.position ? 'Escolha uma casa de Água 3.' : 'Selecione a unidade que caiu.');
+      }
+      return;
+    }
+
+    if (paintTerrain) {
+      if (!isWithinBoard(appState.board, gx, gy)) return;
       inter.mode = 'painting_terrain';
-      inter.terrainDraft = { [cellKey(gx, gy)]: tType };
+      inter.terrainDraft = { [cellKey(gx, gy)]: paintTerrain };
       requestRedraw();
       return;
     }
@@ -1458,7 +1594,7 @@ export const BoardCanvas: React.FC = () => {
     if (movementModeCharacterId && reachableMap) {
       const dest = reachableMap.get(cellKey(gx, gy));
       if (dest) {
-        moveCharacter(movementModeCharacterId, { x: dest.x, y: dest.y });
+        moveOnBoard(movementModeCharacterId, { x: dest.x, y: dest.y }, dest.path);
         return;
       }
       const clickedOther = getCharacterAtCell(appState.characters, gx, gy);
@@ -1530,22 +1666,19 @@ export const BoardCanvas: React.FC = () => {
       return;
     }
 
+    if (walkRef.current) return;
+
     if (inter.mode === 'painting_terrain') {
-      if (isWithinBoard(appState.board, gx, gy)) {
-        const tType: TerrainType =
-          activeTool === 'terrain_impassable'
-            ? 'impassable'
-            : activeTool === 'terrain_difficult'
-            ? 'difficult'
-            : 'normal';
+      if (paintTerrain && isWithinBoard(appState.board, gx, gy)) {
         const k = cellKey(gx, gy);
-        if (inter.terrainDraft[k] !== tType) {
-          inter.terrainDraft[k] = tType;
+        if (inter.terrainDraft[k] !== paintTerrain) {
+          inter.terrainDraft[k] = paintTerrain;
           requestRedraw();
         }
       }
       return;
     }
+    if (falling) return;
 
     if (inter.mode === 'aiming_attack' && attackTargeting) {
       if (!isWithinBoard(appState.board, gx, gy)) return;
@@ -1629,7 +1762,7 @@ export const BoardCanvas: React.FC = () => {
       inter.targetCharId &&
       inter.dragCandidatePos
     ) {
-      moveCharacter(inter.targetCharId, inter.dragCandidatePos);
+      moveOnBoard(inter.targetCharId, inter.dragCandidatePos);
     }
 
     inter.mode = 'idle';
@@ -1638,10 +1771,11 @@ export const BoardCanvas: React.FC = () => {
     inter.dragCandidatePos = null;
     inter.rulerStart = null;
     requestRedraw();
-  }, [applyTerrainChanges, moveCharacter, requestRedraw, rotateCharacter]);
+  }, [applyTerrainChanges, moveOnBoard, requestRedraw, rotateCharacter]);
 
   // === Suporte a Arrastar Personagem da Lista Lateral para o Tabuleiro ===
   const handleDragOver = (e: React.DragEvent<HTMLCanvasElement>) => {
+    if (walkRef.current) return;
     const charId = e.dataTransfer.types.includes('application/x-rpg-character')
       ? (window as any).__draggingCharacterId
       : null;
@@ -1669,6 +1803,7 @@ export const BoardCanvas: React.FC = () => {
 
   const handleDrop = (e: React.DragEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    if (walkRef.current) return;
     const charId =
       e.dataTransfer.getData('application/x-rpg-character') ||
       (window as any).__draggingCharacterId;
@@ -1680,7 +1815,12 @@ export const BoardCanvas: React.FC = () => {
     interactionRef.current.dragCandidatePos = null;
 
     if (charId) {
-      placeCharacter(charId, { x: gx, y: gy });
+      const from = useGameStore.getState().appState.characters[charId]?.position;
+      if (from && (from.x !== gx || from.y !== gy)) {
+        moveOnBoard(charId, { x: gx, y: gy });
+      } else {
+        placeCharacter(charId, { x: gx, y: gy });
+      }
     }
     requestRedraw();
   };
@@ -1693,9 +1833,20 @@ export const BoardCanvas: React.FC = () => {
     ? appState.characters[movementModeCharacterId]
     : null;
 
+  const walkingChar = walkingCharacterId ? appState.characters[walkingCharacterId] : null;
+  const escapingWater = movingChar && isInDeepWater(appState.board, movingChar);
+  const fallUnit = selectedCharacterId ? appState.characters[selectedCharacterId] : null;
+  const hoveredKey = hoveredCell ? cellKey(hoveredCell.x, hoveredCell.y) : null;
+  const hoveredVisible = hoveredKey && (!fogEnabled || vision?.visible.has(hoveredKey));
+  const hoveredCost = hoveredVisible ? reachableMap?.get(hoveredKey)?.cost : undefined;
+  const hoveredWaterLink = hoveredVisible && hoveredTerrain === 'water_3' ? mapaAtivo?.deepWaterLinks?.[hoveredKey] : null;
+  const movementBannerChar = walkingChar ?? movingChar;
+  const fogReference = walkingChar ?? visionReference;
+  const fogRange = alcanceVisaoDaUnidade(fogReference, fogRangeMode, fogGlobalRange);
+
   const lastAttack = appState.lastAttack ?? null;
   const hasTopBanner = Boolean(
-    movingChar || attackTargeting || activeTool !== 'select'
+    movementBannerChar || attackTargeting || activeTool !== 'select'
   );
 
   return (
@@ -1728,18 +1879,27 @@ export const BoardCanvas: React.FC = () => {
       />
 
       {/* Banner Contextual de Movimentação */}
-      {movingChar && (
-        <div className={styles.modeBanner}>
-          <span className={`${styles.modeDot} ${styles.modeMoveDot}`} />
+      {movementBannerChar && (
+        <div className={`${styles.modeBanner} ${walkingChar ? styles.walkBanner : ''}`}>
+          <span className={`${styles.modeDot} ${styles.modeMoveDot}`} aria-hidden="true" />
           <span className={styles.modeText}>
-            <strong>Modo de Movimento:</strong> {movingChar.name} ({movingChar.movement} quad.)
+            <strong>{walkingChar ? 'Em movimento:' : escapingWater ? 'Saída da água:' : 'Modo de Movimento:'}</strong>{' '}
+            {movementBannerChar.name}{!walkingChar && ` (${movementBannerChar.movement} quad.)`}
           </span>
-          <span className={styles.modeHint}>
-            Clique em um quadrado destacado • Esc para cancelar
-          </span>
+          {walkingChar ? fogEnabled && (
+            <span className={`${styles.modeHint} ${styles.walkVision}`} title={`Exploração • alcance ${fogRangeMode}`}>
+              <Moon size={13} aria-label="Exploração" /> {fogRange} quad.
+            </span>
+          ) : (
+            <span className={styles.modeHint}>
+              {escapingWater ? 'Uma casa adjacente • gasta todo o movimento' : 'Os números indicam o custo até cada casa'}
+            </span>
+          )}
           <button
+            type="button"
             className={styles.bannerBtn}
-            onClick={() => enterMovementMode(null)}
+            title={walkingChar ? 'Cancelar caminhada (Esc)' : undefined}
+            onClick={() => walkingChar ? stopWalk() : enterMovementMode(null)}
           >
             Cancelar
           </button>
@@ -1773,7 +1933,7 @@ export const BoardCanvas: React.FC = () => {
       )}
 
       {/* Banner Contextual de Ferramenta de Terreno / LoS */}
-      {!movingChar && !attackTargeting && activeTool !== 'select' && (
+      {!movementBannerChar && !attackTargeting && activeTool !== 'select' && (
         <div className={styles.modeBanner}>
           <span className={styles.modeDot} />
           <span className={styles.modeText}>
@@ -1781,8 +1941,11 @@ export const BoardCanvas: React.FC = () => {
               'Pintando Obstáculo Impassável (bloqueia movimento e LoS)'}
             {activeTool === 'terrain_difficult' &&
               'Pintando Terreno Difícil (custo 2 de movimento)'}
-            {activeTool === 'terrain_normal' &&
-              'Borracha de Terreno (restaura terreno normal)'}
+            {paintTerrain === 'normal' && 'Borracha de Terreno (restaura terreno normal)'}
+            {paintTerrain && isWaterTerrain(paintTerrain) && `Pintando ${terrainDescription(paintTerrain)}`}
+            {falling && (fallUnit?.position
+              ? `Queda de ${fallUnit.name} · clique em uma casa de Água 3`
+              : 'Queda na água · selecione uma unidade primeiro')}
             {activeTool === 'los_ruler' &&
               'Régua Tática & Linha de Visão (clique e arraste entre dois quadrados)'}
           </span>
@@ -1867,7 +2030,7 @@ export const BoardCanvas: React.FC = () => {
       </div>
 
       {/* Indicador do modo de visão (apenas em Exploração) */}
-      {fogEnabled && (
+      {fogEnabled && !walkingChar && (
         <div className={styles.fogHud}>
           <span
             className={styles.fogHudIcon}
@@ -1877,15 +2040,14 @@ export const BoardCanvas: React.FC = () => {
             <Moon size={13} />
           </span>
           <span>
-            Exploração • {visionReference ? visionReference.name : 'sem unidade'} •{' '}
-            {vision ? vision.range : fogGlobalRange} quad.
+            Exploração • {fogReference?.name ?? 'sem unidade'} • {fogRange} quad.
             {fogRangeMode === 'individual' ? ' (individual)' : ' (global)'}
           </span>
         </div>
       )}
 
       {/* Escada sob a unidade selecionada: dica de ligação entre mapas */}
-      {escadaDaUnidade && (
+      {!walkingChar && !falling && escadaDaUnidade && (
         <div
           className={`${styles.stairHud} ${
             escadaDaUnidade.targetMapId ? styles.stairHudLinked : ''
@@ -1952,11 +2114,9 @@ export const BoardCanvas: React.FC = () => {
             </span>
             <span>•</span>
             <span>
-              {hoveredTerrain === 'impassable'
-                ? 'Impassável'
-                : hoveredTerrain === 'difficult'
-                ? 'Terreno Difícil (2)'
-                : 'Normal (1)'}
+              {hoveredTerrain ? terrainDescription(hoveredTerrain) : ''}
+              {hoveredWaterLink && ` → ${mapCatalog.maps[hoveredWaterLink]?.nome ?? 'Mapa indisponível'}`}
+              {hoveredCost !== undefined && ` • Custo da rota: ${hoveredCost}`}
             </span>
           </>
         )}

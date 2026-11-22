@@ -1052,10 +1052,13 @@ export const RightSidebar: React.FC = () => {
                     <strong>Clique simples</strong> em um personagem: seleciona e abre este painel.
                   </li>
                   <li>
-                    <strong>Clique duplo</strong> no personagem: calcula e destaca áreas de movimento (BFS).
+                    <strong>Clique duplo</strong> no personagem: mostra o alcance. Clique em uma casa destacada para caminhar até ela.
                   </li>
                   <li>
-                    <strong>Arrastar personagem</strong>: move livremente pelo grid.
+                    <strong>Arrastar personagem</strong>: move livremente pelo grid, sem limite de deslocamento.
+                  </li>
+                  <li>
+                    <strong>Água → Registrar queda</strong>: clique na unidade e depois em uma casa de nível 3. A caminhada normal não entra nessas casas.
                   </li>
                   <li>
                     <strong>Arrastar seta dourada</strong>: gira orientação entre as 8 direções.

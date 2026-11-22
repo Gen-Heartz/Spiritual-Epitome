@@ -25,10 +25,12 @@ import {
   Swords,
   Trees,
   Undo2,
+  Waves,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore';
+import { isWaterTerrain, terrainForTool, WATER_LEVELS, WATER_STYLE } from '../../engine/terrain';
 import {
   mapasDoConjunto,
   vizinhosDeAndar,
@@ -38,6 +40,8 @@ import styles from './TopToolbar.module.css';
 export const TopToolbar: React.FC = () => {
   const appState = useGameStore((s) => s.appState);
   const activeTool = useGameStore((s) => s.activeTool);
+  const terrainTool = terrainForTool(activeTool);
+  const waterTool = activeTool === 'water_fall' ? 'water_fall' : isWaterTerrain(terrainTool) ? terrainTool : '';
   const cameraZoomPercent = useGameStore((s) => s.cameraZoomPercent);
   const storageEstimate = useGameStore((s) => s.storageEstimate);
 
@@ -190,7 +194,7 @@ export const TopToolbar: React.FC = () => {
             title={
               pastaAtiva
                 ? `Pasta "${pastaAtiva.nome}" — andares ligados deste conjunto`
-                : 'Andares ligados por escadas'
+                : 'Andares ligados por escadas ou quedas'
             }
           >
             <Layers size={13} />
@@ -296,6 +300,24 @@ export const TopToolbar: React.FC = () => {
           >
             <Eraser size={14} />
           </button>
+          <label className={`${styles.waterTool} ${waterTool ? styles.toolBtnActive : ''}`}>
+            <Waves size={14} aria-hidden="true" />
+            <select
+              aria-label="Água: terreno ou queda"
+              title="Pintar um dos três níveis de água ou registrar a queda de uma unidade"
+              value={waterTool}
+              onChange={(e) => {
+                const choice = e.target.value;
+                setActiveTool(isWaterTerrain(choice) ? `terrain_${choice}` : choice === 'water_fall' ? choice : 'select');
+              }}
+            >
+              <option value="">Água</option>
+              {WATER_LEVELS.map((level) => (
+                <option key={level} value={level}>Água {WATER_STYLE[level].level} · {WATER_STYLE[level].name}</option>
+              ))}
+              <option value="water_fall">Registrar queda</option>
+            </select>
+          </label>
           <button
             className={`${styles.toolBtn} ${
               activeTool === 'los_ruler' ? styles.toolBtnActive : ''

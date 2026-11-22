@@ -1,4 +1,5 @@
 import { Board, Character, Direction, TerrainType } from '../types';
+import { blocksMovement } from './terrain';
 
 export interface GridPoint {
   x: number;
@@ -127,9 +128,15 @@ export function getDirectionalAnchorCell(
   return { x: ax, y: ay };
 }
 
+/** Indica se alguma parte de uma criatura está na água de nível 3. */
+export function isInDeepWater(board: Board, unit: Character): boolean {
+  return !!unit.position && getOccupiedCells(unit.position, unit.width, unit.height)
+    .some(({ x, y }) => getTerrainAt(board, x, y) === 'water_3');
+}
+
 /**
- * Verifica se uma criatura pode ocupar `candidatePos` sem sair do tabuleiro,
- * sem sobrepor terreno impassável e sem sobrepor outros personagens.
+ * Valida os limites, o terreno e a ocupação da área. Só uma queda explícita
+ * ou a restauração de uma posição guardada pode ocupar água de nível 3.
  */
 export function canPlaceCharacter(
   board: Board,
@@ -137,7 +144,8 @@ export function canPlaceCharacter(
   candidatePos: GridPoint,
   width: number,
   height: number,
-  ignoreCharacterId?: string
+  ignoreCharacterId?: string,
+  options?: { allowDeepWater?: boolean }
 ): boolean {
   if (!isAreaWithinBoard(board, candidatePos, width, height)) {
     return false;
@@ -147,7 +155,8 @@ export function canPlaceCharacter(
 
   // Verifica terrenos impassáveis
   for (const cell of candidateCells) {
-    if (getTerrainAt(board, cell.x, cell.y) === 'impassable') {
+    const terrain = getTerrainAt(board, cell.x, cell.y);
+    if (blocksMovement(terrain) && !(options?.allowDeepWater && terrain === 'water_3')) {
       return false;
     }
   }

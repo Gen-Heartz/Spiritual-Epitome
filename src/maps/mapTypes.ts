@@ -43,6 +43,8 @@ export interface GameMap {
   altura: number;
   terrain: Record<string, TerrainType>;
   stairs: MapStair[];
+  /** Mapa de destino por célula de água profunda (chave "x,y"). */
+  deepWaterLinks?: Record<string, string>;
   fog: MapFogPreset;
   /** Posições das unidades guardadas neste mapa, por id de personagem */
   placements: Record<string, { x: number; y: number }>;

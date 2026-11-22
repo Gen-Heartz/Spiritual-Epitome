@@ -70,7 +70,7 @@ export const MapFloorsModal: React.FC = () => {
                 {pastaAtiva ? pastaAtiva.nome : 'Sem pasta'}
               </span>
               <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                {pastaAtiva?.descricao || 'Mapas ligados por escadas'}
+                {pastaAtiva?.descricao || 'Mapas ligados por escadas ou quedas'}
               </span>
             </div>
 

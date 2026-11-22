@@ -705,3 +705,62 @@
     grid-template-columns: minmax(0, 1fr) 30px;
   }
 }
+
+.waterTools {
+  margin: 8px 0;
+  padding: 7px 9px;
+  border: 1px solid rgba(126, 188, 246, 0.17);
+  border-radius: 5px;
+  background: rgba(17, 31, 58, 0.22);
+}
+
+.waterLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+  color: #add7ec;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.waterSwatch {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.waterLinkPanel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(169, 164, 248, 0.38);
+  border-radius: 5px;
+  background: rgba(17, 31, 58, 0.50);
+  color: #ddd9ff;
+  font-size: 12px;
+}
+
+.waterLinkPanel p { margin: 3px 0 0; }
+.waterLinkPanel > div { flex: 1 1 245px; }
+.waterLinkPanel .field { flex: 1 1 200px; }
+
+.depthNumber, .cellLinkGlyph {
+  position: absolute;
+  font-size: 8px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.depthNumber { top: 2px; left: 2px; }
+.cellLinkGlyph { bottom: 2px; right: 2px; color: #eee6ff; }
+.cellLinkable { cursor: pointer; box-shadow: inset 0 0 0 1px #8179bb; }
+.cellLinkSelected { outline: 2px solid #e0daff; outline-offset: -2px; }
+.cellLinkSelected:hover, .cellLinkable:focus-visible { outline: 2px solid #e0daff; outline-offset: -2px; }

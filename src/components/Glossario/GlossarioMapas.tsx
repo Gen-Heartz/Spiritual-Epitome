@@ -10,6 +10,7 @@ import {
   FolderPlus,
   Layers,
   LayoutGrid,
+  Link2,
   MapPin,
   Moon,
   Mountain,
@@ -19,10 +20,12 @@ import {
   Sun,
   Trash2,
   Trees,
+  Waves,
   X,
 } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore';
 import { Direction, TerrainType } from '../../types';
+import { isWaterTerrain, terrainDescription, WATER_LEVELS, WATER_STYLE } from '../../engine/terrain';
 import {
   GameMap,
   MapFolder,
@@ -47,7 +50,7 @@ import {
 } from '../../maps/mapEngine';
 import styles from './GlossarioMapas.module.css';
 
-type EditorTool = 'normal' | 'difficult' | 'impassable' | `stair_${StairDirection}`;
+type EditorTool = TerrainType | `stair_${StairDirection}` | 'water_link';
 
 const SIZE_PRESETS: Array<{ label: string; w: number; h: number }> = [
   { label: 'Pequeno 12×9', w: 12, h: 9 },
@@ -81,7 +84,7 @@ export const GlossarioMapas: React.FC = () => {
   const draftRef = useRef<GameMap | null>(null);
   const strokeRef = useRef<{
     mapId: string;
-    tool: 'normal' | 'difficult' | 'impassable';
+    tool: TerrainType;
     /** `true` pinta, `false` apaga (decidido no primeiro quadrado) */
     aplicar: boolean;
     visitadas: Set<string>;
@@ -91,6 +94,7 @@ export const GlossarioMapas: React.FC = () => {
   } | null>(null);
   const [pintando, setPintando] = useState(false);
   const [tool, setTool] = useState<EditorTool>('impassable');
+  const [waterLinkCell, setWaterLinkCell] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [previewFog, setPreviewFog] = useState(true);
   const [novaLigacaoMapa, setNovaLigacaoMapa] = useState<string>('');
@@ -139,12 +143,14 @@ export const GlossarioMapas: React.FC = () => {
             folderId: activeMap.folderId ?? null,
             terrain: { ...activeMap.terrain },
             stairs: activeMap.stairs.map((s) => ({ ...s })),
+            deepWaterLinks: { ...activeMap.deepWaterLinks },
             fog: { ...activeMap.fog },
             placements: { ...activeMap.placements },
           }
         : null
     );
     setConfirmDeleteId(null);
+    setWaterLinkCell(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeMap?.id]);
 
@@ -158,9 +164,15 @@ export const GlossarioMapas: React.FC = () => {
     setPintando(false);
   }, [draft?.id]);
 
-  const commit = (mapa: GameMap, silent = true) => {
-    setDraft(mapa);
+  const guardarDraft = useCallback((mapa: GameMap) => {
     upsertMap(mapa);
+    const guardado = useGameStore.getState().mapCatalog.maps[mapa.id] ?? mapa;
+    draftRef.current = guardado;
+    setDraft(guardado);
+  }, [upsertMap]);
+
+  const commit = (mapa: GameMap, silent = true) => {
+    guardarDraft(mapa);
     if (!silent) showToast(`Mapa "${mapa.nome}" guardado!`);
   };
 
@@ -208,27 +220,13 @@ export const GlossarioMapas: React.FC = () => {
 
   /* ---------------------- Edição do grid ---------------------- */
 
-  const pintarCelula = (x: number, y: number) => {
+  const escolherQueda = (k: string) => {
+    if (draft?.terrain[k] === 'water_3') setWaterLinkCell(k);
+    else showToast('Escolha uma casa de Água 3 para configurar sua ligação.');
+  };
+
+  const alternarEscada = (x: number, y: number, direction: StairDirection) => {
     if (!draft) return;
-    const k = chaveCelula(x, y);
-
-    if (tool === 'normal') {
-      const terrain = { ...draft.terrain };
-      delete terrain[k];
-      patch({ terrain });
-      return;
-    }
-
-    if (tool === 'difficult' || tool === 'impassable') {
-      const terrain = { ...draft.terrain };
-      if (terrain[k] === tool) delete terrain[k];
-      else terrain[k] = tool as TerrainType;
-      patch({ terrain });
-      return;
-    }
-
-    // Ferramentas de escada
-    const direction: StairDirection = tool === 'stair_up' ? 'up' : 'down';
     const existente = draft.stairs.find((s) => s.x === x && s.y === y);
     if (existente) {
       patch({ stairs: draft.stairs.filter((s) => s.id !== existente.id) });
@@ -259,11 +257,15 @@ export const GlossarioMapas: React.FC = () => {
 
     // Escadas continuam a ser um clique = uma escada (sem arrasto)
     if (tool === 'stair_up' || tool === 'stair_down') {
-      pintarCelula(x, y);
+      alternarEscada(x, y, tool === 'stair_up' ? 'up' : 'down');
       return;
     }
 
     const k = chaveCelula(x, y);
+    if (tool === 'water_link') {
+      escolherQueda(k);
+      return;
+    }
     const terrain = { ...draft.terrain };
 
     // O primeiro quadrado decide se a pincelada pinta ou apaga:
@@ -271,12 +273,12 @@ export const GlossarioMapas: React.FC = () => {
     // · começar sobre o mesmo terreno apaga (funciona como borracha)
     // · caso contrário pinta
     const aplicar = tool !== 'normal' && terrain[k] !== tool;
-    if (aplicar) terrain[k] = tool as TerrainType;
+    if (aplicar) terrain[k] = tool;
     else delete terrain[k];
 
     strokeRef.current = {
       mapId: draft.id,
-      tool: tool as 'normal' | 'difficult' | 'impassable',
+      tool,
       aplicar,
       visitadas: new Set([k]),
       terrain,
@@ -299,7 +301,7 @@ export const GlossarioMapas: React.FC = () => {
       stroke.visitadas.add(k);
       // Durante o arrasto repete sempre a mesma ação da pincelada
       if (stroke.aplicar) {
-        stroke.terrain[k] = stroke.tool as TerrainType;
+        stroke.terrain[k] = stroke.tool;
       } else if (
         stroke.tool === 'normal' ||
         stroke.terrain[k] === stroke.tool
@@ -347,10 +349,8 @@ export const GlossarioMapas: React.FC = () => {
     const atual = draftRef.current;
     if (!atual || atual.id !== stroke.mapId) return;
 
-    const mapa: GameMap = { ...atual, terrain: { ...stroke.terrain } };
-    setDraft(mapa);
-    upsertMap(mapa);
-  }, [upsertMap]);
+    guardarDraft({ ...atual, terrain: { ...stroke.terrain } });
+  }, [guardarDraft]);
 
   // Soltar o botão em qualquer ponto da janela termina a pincelada
   useEffect(() => {
@@ -364,6 +364,16 @@ export const GlossarioMapas: React.FC = () => {
       window.removeEventListener('blur', aoSoltar);
     };
   }, [terminarPintura]);
+
+  const linkedCell = waterLinkCell && draft?.terrain[waterLinkCell] === 'water_3' ? waterLinkCell : null;
+  const waterDestination = linkedCell ? draft?.deepWaterLinks?.[linkedCell] ?? '' : '';
+  const setWaterDestination = (targetId: string) => {
+    if (!draft || !linkedCell) return;
+    const deepWaterLinks = { ...draft.deepWaterLinks };
+    if (targetId && targetId !== draft.id && mapCatalog.maps[targetId]) deepWaterLinks[linkedCell] = targetId;
+    else delete deepWaterLinks[linkedCell];
+    patch({ deepWaterLinks });
+  };
 
   const atualizarEscada = (stairId: string, partial: Partial<MapStair>) => {
     if (!draft) return;
@@ -595,8 +605,7 @@ export const GlossarioMapas: React.FC = () => {
           <div className={styles.titleGroup}>
             <h1 className={styles.title}>Glossário — Mapas do Tabuleiro</h1>
             <p className={styles.subtitle}>
-              Editor de mapas, escadas entre níveis e predefinição de visão do
-              modo de jogo
+              Editor de terreno, ligações entre mapas e predefinição de visão
             </p>
           </div>
 
@@ -1183,9 +1192,68 @@ export const GlossarioMapas: React.FC = () => {
                     </div>
                   </div>
 
+                  <div className={`${styles.toolRow} ${styles.waterTools}`} aria-label="Terrenos de água">
+                    <span className={styles.waterLabel}><Waves size={14} /> Água</span>
+                    {WATER_LEVELS.map((level) => {
+                      const water = WATER_STYLE[level];
+                      return (
+                        <button
+                          key={level}
+                          type="button"
+                          className={`${styles.toolChip} ${tool === level ? styles.toolChipActive : ''}`}
+                          onClick={() => setTool(level)}
+                          aria-pressed={tool === level}
+                          title={terrainDescription(level)}
+                        >
+                          <span className={styles.waterSwatch} style={{ background: water.fill, color: water.line }}>{water.level}</span>
+                          {water.name}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className={`${styles.toolChip} ${tool === 'water_link' ? styles.toolChipActive : ''}`}
+                      aria-pressed={tool === 'water_link'}
+                      onClick={() => setTool('water_link')}
+                    >
+                      <Link2 size={13} /> Ligar queda
+                    </button>
+                  </div>
+
+                  {tool === 'water_link' && (
+                    <div className={styles.waterLinkPanel}>
+                      <div>
+                        <strong>{linkedCell ? `Queda em (${linkedCell.replace(',', ', ')})` : 'Ligação de queda'}</strong>
+                        <p className={styles.hint}>
+                          {linkedCell
+                            ? 'Ao registrar uma queda no Tabuleiro, a unidade chega à primeira área livre do mapa escolhido.'
+                            : 'Clique em uma casa de Água 3 (profunda) para escolher o destino.'}
+                        </p>
+                      </div>
+                      {linkedCell && (
+                        <label className={styles.field}>
+                          <span className={styles.label}>Mapa de destino da queda</span>
+                          <select
+                            className={styles.select}
+                            value={waterDestination}
+                            onChange={(e) => setWaterDestination(e.target.value)}
+                          >
+                            <option value="">Sem ligação · fica neste mapa</option>
+                            {waterDestination && !mapCatalog.maps[waterDestination] && (
+                              <option value={waterDestination} disabled>Mapa indisponível</option>
+                            )}
+                            {allMaps.filter((map) => map.id !== draft.id).map((map) => (
+                              <option key={map.id} value={map.id}>{map.nome}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                  )}
+
                   <div className={styles.fogPreviewBar}>
                     <span>
-                      Clique e arraste para pintar áreas. Ferramenta:{' '}
+                      {tool === 'water_link' ? 'Selecione uma casa profunda. ' : 'Clique e arraste para pintar áreas. '}Ferramenta:{' '}
                       <strong>
                         {tool === 'stair_up'
                           ? 'Escada de subida'
@@ -1193,13 +1261,14 @@ export const GlossarioMapas: React.FC = () => {
                           ? 'Escada de descida'
                           : tool === 'impassable'
                           ? 'Obstáculo'
-                          : tool === 'difficult'
-                          ? 'Terreno difícil'
-                          : 'Limpar'}
+                          : tool === 'water_link'
+                          ? 'Ligar queda'
+                          : tool === 'normal'
+                          ? 'Limpar'
+                          : terrainDescription(tool)}
                       </strong>
                     </span>
                     <span style={{ opacity: 0.7 }}>
-                      {pintando ? 'A pintar… • ' : ''}
                       {draft.largura}×{draft.altura} • {draft.stairs.length}{' '}
                       escadas
                       {draft.fog.mode === 'exploration' && previewFog
@@ -1221,6 +1290,9 @@ export const GlossarioMapas: React.FC = () => {
                       {celulas.map(({ x, y }) => {
                         const k = chaveCelula(x, y);
                         const tipo = draft.terrain[k];
+                        const water = isWaterTerrain(tipo) ? WATER_STYLE[tipo] : null;
+                        const waterTarget = tipo === 'water_3' ? draft.deepWaterLinks?.[k] : null;
+                        const linkable = tipo === 'water_3' && tool === 'water_link';
                         const escada = draft.stairs.find(
                           (s) => s.x === x && s.y === y
                         );
@@ -1235,6 +1307,8 @@ export const GlossarioMapas: React.FC = () => {
                         if (tipo === 'difficult')
                           classes.push(styles.cellDifficult);
                         if (escada) classes.push(styles.cellStair);
+                        if (linkable) classes.push(styles.cellLinkable);
+                        if (linkable && linkedCell === k) classes.push(styles.cellLinkSelected);
                         if (fogCells && !visivel)
                           classes.push(
                             orla ? styles.cellFogEdge : styles.cellFog
@@ -1244,20 +1318,39 @@ export const GlossarioMapas: React.FC = () => {
                           <div
                             key={k}
                             className={classes.join(' ')}
+                            data-cell={k}
                             style={{
-                              background:
-                                (x + y) % 2 === 0 ? '#151b26' : '#181f2c',
+                              background: water?.fill ?? ((x + y) % 2 === 0 ? '#151b26' : '#181f2c'),
+                              color: water?.line,
                             }}
+                            role={linkable ? 'button' : undefined}
+                            tabIndex={linkable ? 0 : undefined}
+                            aria-label={linkable ? `Queda na casa (${x}, ${y})` : undefined}
+                            aria-pressed={linkable ? linkedCell === k : undefined}
+                            onKeyDown={linkable ? (e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                escolherQueda(k);
+                              }
+                            } : undefined}
                             onPointerDown={(e) => {
-                              e.preventDefault();
+                              if (e.button !== 0) return;
+                              if (!linkable) e.preventDefault();
                               iniciarPintura(x, y);
                             }}
                             onPointerEnter={() => continuarPintura(x, y)}
                             onDragStart={(e) => e.preventDefault()}
-                            title={`(${x}, ${y})${
-                              escada ? ` — ${escada.label}` : ''
-                            }`}
+                            title={`(${x}, ${y}) — ${terrainDescription(tipo ?? 'normal')}${
+                              waterTarget ? ` → ${mapCatalog.maps[waterTarget]?.nome ?? 'Mapa indisponível'}` : ''
+                            }${escada ? ` — ${escada.label}` : ''}`}
                           >
+                            {water && (visivel || linkable) && (
+                              <>
+                                {!escada && <Waves size={13} aria-hidden="true" />}
+                                <span className={styles.depthNumber}>{water.level}</span>
+                                {waterTarget && <Link2 className={styles.cellLinkGlyph} size={9} aria-hidden="true" />}
+                              </>
+                            )}
                             {escada && (
                               <span
                                 className={
