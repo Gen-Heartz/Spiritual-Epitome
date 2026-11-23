@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore';
 import { DIRECTION_SHORT } from '../../engine/geometry';
+import { posicoesDosResidentes } from '../../maps/mapPopulation';
 import { TokenAvatar } from '../common/TokenAvatar';
 import styles from './LeftSidebar.module.css';
 
@@ -92,6 +93,7 @@ export const LeftSidebar: React.FC = () => {
     (c) => activeMapId !== null && andarDe(c) !== activeMapId
   );
 
+  const residentes = posicoesDosResidentes(appState);
   const positionedChars = desteAndar.filter((c) => c.position !== null);
   const reserveChars = desteAndar.filter((c) => c.position === null);
 
@@ -403,11 +405,10 @@ export const LeftSidebar: React.FC = () => {
                               <span>
                                 {nomeDoAndar(andarDe(ch))}
                                 {(() => {
-                                  // Posição guardada no mapa desse andar
                                   const andar = andarDe(ch);
-                                  const guardada = andar
-                                    ? mapCatalog.maps[andar]?.placements?.[ch.id]
-                                    : null;
+                                  const guardada = residentes.has(ch.id)
+                                    ? residentes.get(ch.id)
+                                    : andar ? mapCatalog.maps[andar]?.placements?.[ch.id] : null;
                                   const pos = ch.position ?? guardada ?? null;
                                   return pos
                                     ? ` • (${pos.x},${pos.y})`

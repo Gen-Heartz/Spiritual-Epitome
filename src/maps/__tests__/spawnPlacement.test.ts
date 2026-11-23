@@ -11,6 +11,7 @@ vi.mock('../../db/database', async (load) => ({
   ...await load<typeof import('../../db/database')>(),
   getFicha: vi.fn(),
   saveMapCatalog: vi.fn().mockResolvedValue(undefined),
+  saveMatchRecord: vi.fn().mockResolvedValue(undefined),
 }));
 
 const unit = (id: string, data: Partial<Character> = {}): Character => ({

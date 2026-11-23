@@ -48,6 +48,16 @@ Em **Glossário → Locais → Mapas → Spawn**, clique em **Adicionar ponto** 
 
 No Tabuleiro, escolha **Ponto de spawn** ao criar um personagem, invocar uma ficha ou posicionar uma unidade da reserva. Também é possível usar a **Primeira casa livre** ou arrastar a unidade manualmente. Se a casa escolhida estiver bloqueada, ocupada ou for pequena para a unidade, o Tabuleiro procura a área livre mais próxima. Se não houver espaço, a unidade fica na reserva. Os pontos pertencem ao mapa, não aos personagens.
 
+## Povoamento do mapa: NPCs e monstros
+
+1. No editor **Glossário → Locais → Mapas**, abra **Povoamento**. **NPCs** lista as **Fichas** salvas; **Monstros** lista o **Bestiário** do Glossário. Escolha uma unidade e clique em **Marcar no grid**.
+2. Marque a posição inicial no mapa. Cada clique válido adiciona uma unidade; isso permite usar a mesma ficha ou monstro várias vezes. O editor respeita o tamanho da criatura, os obstáculos e as outras unidades iniciais. Use **Mover**, a lixeira ou **Concluir povoamento** conforme necessário.
+3. Clique em **Tabuleiro** no editor para jogar no mapa preparado. Para começar uma sessão do zero, use **Partidas & JSON → Múltiplas Partidas → Mapa inicial da partida → Criar partida neste mapa**.
+
+As unidades já entram com os atributos e ataques dos cadastros existentes. Um NPC é uma cópia de combate: sofrer dano nele não altera a Ficha de origem. As entradas são utilizadas uma vez por partida; voltar ao mapa ou recarregar não repõe vida, não duplica e não recria unidades excluídas. Mover ou remover uma entrada no editor não mexe numa unidade que já entrou em jogo.
+
+Se uma posição inicial ficar bloqueada ou ocupada, o Tabuleiro tenta a área livre mais próxima. Se não houver espaço, mantém a unidade na reserva. Os mapas e seu povoamento acompanham o **backup completo do Grimório**, que inclui as Fichas e o Bestiário; mapas antigos continuam a funcionar sem povoamento.
+
 ## Água e ligações de queda
 
 As ferramentas de água estão em **Glossário → Locais → Mapas**, junto aos demais terrenos, e no seletor **Água** da barra do **Tabuleiro**. Os custos abaixo são por passo reto; a regra de diagonais escolhida ainda vale.

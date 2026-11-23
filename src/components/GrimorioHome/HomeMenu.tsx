@@ -23,6 +23,8 @@ export const HomeMenu: React.FC = () => {
   const setActiveScreen = useGameStore((s) => s.setActiveScreen);
   const setSystemGuideModalOpen = useGameStore((s) => s.setSystemGuideModalOpen);
   const refreshFichas = useGameStore((s) => s.refreshFichas);
+  const refreshBestiary = useGameStore((s) => s.refreshBestiary);
+  const refreshMaps = useGameStore((s) => s.refreshMaps);
   const loadMatchState = useGameStore((s) => s.loadMatchState);
   const showToast = useGameStore((s) => s.showToast);
 
@@ -62,7 +64,7 @@ export const HomeMenu: React.FC = () => {
       const text = await file.text();
       const { fichasImportadas, partidaImportada } =
         await importGrimorioOuPartidaJSON(text);
-      await refreshFichas();
+      await Promise.all([refreshFichas(), refreshBestiary(), refreshMaps()]);
       if (partidaImportada) {
         await loadMatchState(
           `match_grimorio_${Date.now()}`,

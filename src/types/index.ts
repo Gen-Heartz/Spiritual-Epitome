@@ -201,6 +201,13 @@ export interface LastResolvedAttack {
 
 // === Estado Raiz ===
 
+/** Uma entrada de povoamento já usada nesta partida (mesmo se o token for excluído). */
+export type MapPopulationState = Record<string, {
+  tokenId: string;
+  /** Última posição do token quando o seu mapa ficou fora do tabuleiro ativo. */
+  parkedPosition: { x: number; y: number } | null;
+}>;
+
 export interface AppState {
   version: string;
   matchName: string;
@@ -209,6 +216,7 @@ export interface AppState {
   weapons: Record<string, Weapon>;
   attacks: Record<string, Attack>;
   combat: CombatSession;
+  mapPopulation?: MapPopulationState;
   history: ActionHistory;
   settings: SystemSettings;
   /** Área do último ataque confirmado — visível até ao próximo ataque. */
@@ -283,6 +291,7 @@ export interface ExportedMatchJSON {
   attacks: Attack[];
   images: ExportedImage[];
   combat: CombatSession;
+  mapPopulation?: MapPopulationState;
   settings?: SystemSettings;
   lastAttack?: LastResolvedAttack | null;
   /** Bestiário do Glossário (Glossário -> Monstros), quando incluído na exportação */

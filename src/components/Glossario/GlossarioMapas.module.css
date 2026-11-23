@@ -868,3 +868,93 @@
   .spawnDefault { padding-inline: 7px; }
   .spawnDefault span { display: none; }
 }
+
+/* ---- Povoamento do mapa ---- */
+
+.populationCount {
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: rgba(196, 137, 26, 0.18);
+  color: var(--color-dourado-200);
+  font: 700 10px var(--font-sans);
+  letter-spacing: 0;
+}
+
+.populationPicker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.populationPicker .btnSecondary { min-height: 34px; }
+.populationPanel button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.populationList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 228px;
+  overflow: auto;
+}
+
+.populationRow {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  background: rgba(15, 13, 11, 0.55);
+  border: 1px solid rgba(187, 169, 139, 0.14);
+  border-radius: 4px;
+}
+
+.populationRow > :first-child { display: grid; place-items: center; }
+.populationRow .toolChip { min-height: 30px; padding-inline: 7px; }
+.populationName { display: grid; gap: 2px; min-width: 0; }
+.populationName strong { font-size: 12px; overflow-wrap: anywhere; }
+.populationName span { color: var(--color-pergaminho-400); font-size: 11px; }
+
+.residentGlyph {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.residentNpc { color: #9aebc7; }
+.residentMonster { color: #e0bff8; }
+.residentGlyph.residentNpc { background: #193c35; }
+.residentGlyph.residentMonster { background: #39264e; }
+.cellResidentNpc { box-shadow: inset 0 0 0 1px #60a38d, inset 0 0 0 15px #27645346; }
+.cellResidentMonster { box-shadow: inset 0 0 0 1px #9b78c7, inset 0 0 0 15px #6c409154; }
+.cellResidentPreview { box-shadow: inset 0 0 0 1px #a6edbb, inset 0 0 0 15px #69d28b52; }
+.cellResidentBlocked { box-shadow: inset 0 0 0 1px #e39492, inset 0 0 0 15px #c9575752; }
+
+.spawnGlyphStacked {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  z-index: 2;
+}
+.spawnGlyphStacked svg { width: 8px; height: 8px; }
+
+@media (max-width: 1180px) {
+  .populationList { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 540px) {
+  .populationPicker { grid-template-columns: minmax(0, 1fr); }
+  .populationPicker .btnSecondary { justify-self: start; }
+  .populationRow .toolChip span { display: none; }
+}

@@ -30,7 +30,7 @@ import {
   listMatchRecords,
   listWeaponTemplates,
 } from '../../db/database';
-import { listarPastas, mapasDaPasta, mapasDoConjunto } from '../../maps/mapEngine';
+import { listarMapas, listarPastas, mapasDaPasta, mapasDoConjunto } from '../../maps/mapEngine';
 import { TokenAvatar } from '../common/TokenAvatar';
 import styles from './ModalShared.module.css';
 
@@ -68,6 +68,7 @@ export const MatchesModal: React.FC = () => {
   const [newName, setNewName] = useState('Nova Batalha');
   const [newWidth, setNewWidth] = useState(20);
   const [newHeight, setNewHeight] = useState(15);
+  const [startMapId, setStartMapId] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -93,6 +94,7 @@ export const MatchesModal: React.FC = () => {
 
   const pastasMapas = listarPastas(mapCatalog);
   const mapasConjunto = mapasDoConjunto(mapCatalog, activeMapId);
+  const startMap = mapCatalog.maps[startMapId];
 
   if (!modal.open) return null;
 
@@ -274,7 +276,8 @@ export const MatchesModal: React.FC = () => {
                       min={4}
                       max={80}
                       className={styles.input}
-                      value={newWidth}
+                      disabled={!!startMap}
+                      value={startMap?.largura ?? newWidth}
                       onChange={(e) => setNewWidth(Number(e.target.value))}
                     />
                   </div>
@@ -285,11 +288,21 @@ export const MatchesModal: React.FC = () => {
                       min={4}
                       max={80}
                       className={styles.input}
-                      value={newHeight}
+                      disabled={!!startMap}
+                      value={startMap?.altura ?? newHeight}
                       onChange={(e) => setNewHeight(Number(e.target.value))}
                     />
                   </div>
                 </div>
+                <label className={styles.field}>
+                  <span className={styles.label}>Mapa inicial da partida</span>
+                  <select className={styles.select} value={startMap?.id ?? ''} onChange={(e) => setStartMapId(e.target.value)}>
+                    <option value="">Sem mapa salvo · tabuleiro limpo</option>
+                    {listarMapas(mapCatalog).map((map) => (
+                      <option key={map.id} value={map.id}>{map.nome}{map.residents?.length ? ` · ${map.residents.length} unidades iniciais` : ''}</option>
+                    ))}
+                  </select>
+                </label>
                 <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
                   <button
                     type="button"
@@ -299,13 +312,14 @@ export const MatchesModal: React.FC = () => {
                         newName.trim() || 'Tabuleiro Limpo',
                         newWidth,
                         newHeight,
-                        false
+                        false,
+                        startMap?.id
                       );
                       closeMatchesModal();
                     }}
                   >
                     <Plus size={14} />
-                    <span>Criar Tabuleiro Limpo</span>
+                    <span>{startMap ? 'Criar partida neste mapa' : 'Criar Tabuleiro Limpo'}</span>
                   </button>
                   <button
                     type="button"

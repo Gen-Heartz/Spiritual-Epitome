@@ -22,6 +22,7 @@ import {
 import { normalizarMonstro } from '../bestiary/bestiaryEngine';
 import { GameMap, MapCatalog } from '../maps/mapTypes';
 import { normalizarCatalogoMapas, normalizarMapa } from '../maps/mapEngine';
+import { normalizarPovoamento } from '../maps/mapPopulation';
 import { EpitomeFicha } from '../epitome/epitomeTypes';
 import {
   DEFAULT_SAMPLE_FICHAS,
@@ -406,9 +407,10 @@ async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
 }
 
 export async function buildExportedMatchPayload(
-  state: AppState
+  state: AppState,
+  additionalImageIds: Iterable<string> = []
 ): Promise<ExportedMatchJSON> {
-  const referencedImageIds = new Set<string>();
+  const referencedImageIds = new Set(additionalImageIds);
   for (const ch of Object.values(state.characters)) {
     if (ch.imageId) referencedImageIds.add(ch.imageId);
   }
@@ -453,6 +455,7 @@ export async function buildExportedMatchPayload(
     attacks: Object.values(state.attacks),
     images,
     combat: state.combat,
+    mapPopulation: state.mapPopulation,
     settings: state.settings,
     lastAttack: state.lastAttack
       ? {
@@ -522,6 +525,7 @@ export async function parseMatchPayloadToAppState(
     characters,
     weapons,
     attacks,
+    mapPopulation: normalizarPovoamento(parsed.mapPopulation),
     combat: parsed.combat || {
       mode: 'free',
       turnOrder: [],
@@ -586,15 +590,19 @@ export interface GrimorioExportPayload {
 export async function exportGrimorioCompletoJSON(
   currentBoardState: AppState
 ): Promise<{ json: string; totalFichas: number; nomeArquivo: string }> {
-  const [fichas, sistema, glossario, construcao, config, tabuleiro] =
+  const [fichas, sistema, glossario, construcao, config] =
     await Promise.all([
       listFichas(),
       db.sistema.toArray(),
       db.glossario.toArray(),
       db.construcao.toArray(),
       db.config.toArray(),
-      buildExportedMatchPayload(currentBoardState),
     ]);
+  // Os retratos das Fichas também entram no backup antes de a unidade aparecer em jogo.
+  const tabuleiro = await buildExportedMatchPayload(
+    currentBoardState,
+    fichas.flatMap((ficha) => ficha.avatarImageId ? [ficha.avatarImageId] : [])
+  );
 
   const agora = new Date();
   const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);

@@ -11,6 +11,7 @@ import {
   MAP_MIN_SIZE,
   MapCatalog,
   MapFolder,
+  MapResident,
   MapSpawnPoint,
   MapStair,
   StairDirection,
@@ -69,6 +70,7 @@ export function criarMapaEmBranco(
     deepWaterLinks: {},
     spawnPoints: [],
     defaultSpawnId: null,
+    residents: [],
     fog: { mode: 'day', range: MAP_DEFAULT_FOG_RANGE, locked: false },
     placements: {},
     folderId: null,
@@ -95,6 +97,7 @@ export function mapaAPartirDoTabuleiro(
     deepWaterLinks: {},
     spawnPoints: [],
     defaultSpawnId: null,
+    residents: [],
     fog: { mode: 'day', range: MAP_DEFAULT_FOG_RANGE, locked: false },
     placements: {},
     folderId: null,
@@ -121,7 +124,7 @@ function normalizarEscada(raw: any): MapStair {
   };
 }
 
-function readMapPoint(raw: unknown): GridPoint | null {
+export function readMapPoint(raw: unknown): GridPoint | null {
   if (!raw || typeof raw !== 'object') return null;
   const { x, y } = raw as Partial<GridPoint>;
   if (typeof x !== 'number' || typeof y !== 'number' ||
@@ -156,6 +159,22 @@ export function normalizeMapSpawns(raw: unknown, defaultId: unknown, width: numb
 
 export function spawnPointDoMapa(map: GameMap | null | undefined, id = map?.defaultSpawnId): MapSpawnPoint | null {
   return id ? map?.spawnPoints?.find((point) => point.id === id) ?? null : null;
+}
+
+/** Conserva pontos fora do mapa para o mestre poder corrigi-los após um redimensionamento. */
+export function normalizarResidentes(raw: unknown): MapResident[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const residents: MapResident[] = [];
+  for (const item of raw) {
+    const pos = readMapPoint(item);
+    if (!pos || typeof item.id !== 'string' || !item.id || seen.has(item.id) ||
+        (item.kind !== 'npc' && item.kind !== 'monster') || typeof item.sourceId !== 'string' || !item.sourceId) continue;
+    seen.add(item.id);
+    const label = typeof item.label === 'string' ? item.label.trim().slice(0, 120) : '';
+    residents.push({ ...pos, id: item.id, kind: item.kind, sourceId: item.sourceId, label: label || (item.kind === 'npc' ? 'NPC' : 'Monstro') });
+  }
+  return residents;
 }
 
 /** Ligações antigas guardavam somente o id do destino. A chegada segue automática até ser escolhida. */
@@ -236,6 +255,7 @@ export function normalizarMapa(raw: any, idFallback?: string): GameMap {
     stairs,
     deepWaterLinks: filterDeepWaterLinks(raw.deepWaterLinks, terrain, id),
     ...normalizeMapSpawns(raw.spawnPoints, raw.defaultSpawnId, largura, altura),
+    residents: normalizarResidentes(raw.residents),
     fog: { mode, range, locked: fogRaw.locked === true },
     placements,
     folderId:

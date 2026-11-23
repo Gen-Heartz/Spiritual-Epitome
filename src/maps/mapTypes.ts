@@ -47,6 +47,15 @@ export interface DeepWaterLink {
   arrival: GridPoint | null;
 }
 
+/** Uma unidade inicial do mapa. É um modelo, não o token vivo da partida. */
+export interface MapResident extends GridPoint {
+  id: string;
+  kind: 'npc' | 'monster';
+  sourceId: string;
+  /** Nome de referência se a ficha/entrada original não existir mais. */
+  label: string;
+}
+
 /** Um mapa do tabuleiro (documento independente, editável no Glossário). */
 export interface GameMap {
   id: string;
@@ -60,6 +69,7 @@ export interface GameMap {
   deepWaterLinks?: Record<string, DeepWaterLink>;
   spawnPoints?: MapSpawnPoint[];
   defaultSpawnId?: string | null;
+  residents?: MapResident[];
   fog: MapFogPreset;
   /** Posições das unidades guardadas neste mapa, por id de personagem */
   placements: Record<string, { x: number; y: number }>;

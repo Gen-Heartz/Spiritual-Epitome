@@ -78,11 +78,20 @@ import {
   gerarStairId,
   mapasDoConjunto,
   normalizarCatalogoMapas,
+  normalizarResidentes,
   normalizeMapSpawns,
   primeiraCelulaLivre,
   resolverChegada,
   spawnPointDoMapa,
 } from '../maps/mapEngine';
+import {
+  avisoDePovoamento,
+  guardarPosicoesDosResidentes,
+  limparPosicaoDeResidente,
+  normalizarPovoamento,
+  posicoesDosResidentes,
+  povoarMapa,
+} from '../maps/mapPopulation';
 import {
   loadOrSeedMapCatalog,
   saveMapCatalog,
@@ -133,6 +142,7 @@ function stripRotationActions(state: AppState): AppState {
 export function normalizeAppState(state: AppState): AppState {
   const withFog: AppState = {
     ...state,
+    ...(state.mapPopulation && { mapPopulation: normalizarPovoamento(state.mapPopulation) }),
     settings: {
       ...state.settings,
       fogMode: state.settings?.fogMode ?? 'day',
@@ -206,24 +216,33 @@ function cloneLastAttack(
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let matchWriteQueue: Promise<void> = Promise.resolve();
+
+function persistMatch(matchId: string, state: AppState) {
+  const write = matchWriteQueue.then(() => saveMatchRecord(matchId, state.matchName, state));
+  matchWriteQueue = write.catch(() => undefined);
+  return write;
+}
 
 function schedulePersist(
   matchId: string,
   state: AppState,
-  onStorageChecked?: (info: StorageEstimateInfo) => void
+  onStorageChecked: (info: StorageEstimateInfo) => void,
+  immediate = false
 ) {
   if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
+  saveTimer = null;
+  const save = async () => {
+    saveTimer = null;
     try {
-      await saveMatchRecord(matchId, state.matchName, state);
-      if (onStorageChecked) {
-        const est = await checkStorageEstimate();
-        onStorageChecked(est);
-      }
+      await persistMatch(matchId, state);
+      onStorageChecked(await checkStorageEstimate());
     } catch (err) {
       console.error('Erro ao salvar estado no IndexedDB:', err);
     }
-  }, 220);
+  };
+  if (immediate) void save();
+  else saveTimer = setTimeout(save, 220);
 }
 
 export interface SpawnFichaOptions {
@@ -381,12 +400,7 @@ export interface GameStore {
     name: string,
     newState: AppState
   ) => Promise<void>;
-  createNewMatch: (
-    name: string,
-    width: number,
-    height: number,
-    useSample?: boolean
-  ) => Promise<void>;
+  createNewMatch: (name: string, width: number, height: number, useSample?: boolean, startMapId?: string) => Promise<void>;
   setMatchName: (name: string) => void;
   showToast: (msg: string) => void;
   refreshStorageEstimate: () => Promise<void>;
@@ -490,13 +504,31 @@ export interface GameStore {
 }
 
 export const useGameStore = create<GameStore>((set, get) => {
-  const persistCurrent = (nextAppState: AppState) => {
+  const persistCurrent = (nextAppState: AppState, immediate = false) => {
     const matchId = get().activeMatchId;
     schedulePersist(matchId, nextAppState, (est) => {
       set({ storageEstimate: est });
-    });
-    // Mantém o mapa ativo sincronizado (dimensões, terreno e posições)
+    }, immediate);
+    // Mantém o mapa ativo sincronizado (dimensões, terreno e posições legadas)
     get().syncActiveMapFromBoard();
+  };
+
+  const populate = (state: AppState, map: GameMap) => {
+    const { fichasList, bestiaryCatalog, arsenalCatalog } = get();
+    return povoarMapa(state, map, { fichas: fichasList, bestiary: bestiaryCatalog, arsenal: arsenalCatalog }, () => uid('char_map'));
+  };
+
+  const populateActiveMap = () => {
+    const { activeMapId, appState, mapCatalog } = get();
+    const map = activeMapId ? mapCatalog.maps[activeMapId] : null;
+    if (!map) return;
+    const { state, report } = populate(appState, map);
+    if (state !== appState) {
+      set({ appState: state });
+      persistCurrent(state, true);
+    }
+    const aviso = avisoDePovoamento(report);
+    if (aviso) get().showToast(`Povoamento: ${aviso}.`);
   };
 
   /** Sincroniza `vidaAtual` do Tabuleiro de volta para fichas vinculadas em IndexedDB */
@@ -577,6 +609,7 @@ export const useGameStore = create<GameStore>((set, get) => {
 
     // === Navegação e Fichas (Spiritual-Epitome) ===
     setActiveScreen: (screen) => {
+      if (screen === 'tabuleiro') populateActiveMap();
       set({
         activeScreen: screen,
         ...(screen !== 'tabuleiro' && { placementRequest: null }),
@@ -814,12 +847,8 @@ export const useGameStore = create<GameStore>((set, get) => {
         get().appState.board,
         get().appState.matchName
       );
-      const activeMapId =
-        get().activeMapId && catalog.maps[get().activeMapId as string]
-          ? get().activeMapId
-          : get().appState.board.id && catalog.maps[get().appState.board.id]
-          ? get().appState.board.id
-          : catalog.defaultMapId ?? Object.keys(catalog.maps)[0] ?? null;
+      const boardId = get().appState.board.id;
+      const activeMapId = catalog.maps[boardId] ? boardId : null;
 
       set({
         mapCatalog: catalog,
@@ -838,6 +867,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         ...mapa,
         deepWaterLinks: filterDeepWaterLinks(mapa.deepWaterLinks, mapa.terrain, mapa.id),
         ...normalizeMapSpawns(mapa.spawnPoints, mapa.defaultSpawnId, mapa.largura, mapa.altura),
+        residents: normalizarResidentes(mapa.residents),
         criadoEm: existente ? existente.criadoEm : mapa.criadoEm || Date.now(),
         atualizadoEm: Date.now(),
       };
@@ -982,6 +1012,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         terrain: { ...origem.terrain },
         deepWaterLinks: {},
         spawnPoints: origem.spawnPoints?.map((point) => ({ ...point })),
+        residents: origem.residents?.map((entry) => ({ ...entry })),
         fog: { ...origem.fog },
         stairs: origem.stairs.map((st) => ({
           ...st,
@@ -1034,6 +1065,7 @@ export const useGameStore = create<GameStore>((set, get) => {
 
       const next: AppState = {
         ...prev,
+        mapPopulation: limparPosicaoDeResidente(prev, characterId),
         characters: {
           ...prev.characters,
           [characterId]: { ...ch, mapId, position: null },
@@ -1200,21 +1232,25 @@ export const useGameStore = create<GameStore>((set, get) => {
       }
 
       const prev = get().appState;
-      const origemId = get().activeMapId;
-      if (origemId === mapId) return true;
+      const origemId = get().activeMapId === prev.board.id ? prev.board.id : null;
+      if (origemId === mapId) {
+        populateActiveMap();
+        return true;
+      }
 
       // Quem está neste andar: unidades com mapId = origem (ou sem mapId,
       // compatível com saves antigos e com unidades acabadas de posicionar).
       const pertenceAoAndar = (ch: Character, andarId: string | null) =>
         andarId !== null && (ch.mapId ?? andarId) === andarId;
 
-      // 1) Guarda o estado do tabuleiro atual no mapa de origem
+      const guardadosDaPartida = posicoesDosResidentes(prev);
+      // 1) Guarda a geometria e as colocações legadas no mapa de origem.
       const nextMaps = { ...catalog.maps };
       if (origemId && nextMaps[origemId]) {
         const atual = nextMaps[origemId];
         const placements: Record<string, { x: number; y: number }> = {};
         for (const ch of Object.values(prev.characters)) {
-          if (!pertenceAoAndar(ch, origemId)) continue;
+          if (!pertenceAoAndar(ch, origemId) || guardadosDaPartida.has(ch.id)) continue;
           if (ch.position) placements[ch.id] = { ...ch.position };
         }
         // A unidade que mudou de andar sai do mapa anterior
@@ -1235,21 +1271,23 @@ export const useGameStore = create<GameStore>((set, get) => {
       const novoBoard = boardDoMapa(destino);
 
       // 3) Cada unidade fica no seu andar: só as do destino entram no tabuleiro
-      const novosPersonagens: Record<string, Character> = {};
+      const personagensRestaurados: Record<string, Character> = {};
       for (const [cid, ch] of Object.entries(prev.characters)) {
         const viajaNesteMomento = opts.characterId === cid;
         if (!viajaNesteMomento && !pertenceAoAndar(ch, mapId)) {
           // Está noutro andar: mantém-se lá, fora deste tabuleiro
-          novosPersonagens[cid] = { ...ch, position: null };
+          personagensRestaurados[cid] = { ...ch, position: null };
           continue;
         }
 
-        const guardada = viajaNesteMomento ? null : destino.placements?.[cid] ?? null;
+        const guardada = viajaNesteMomento ? null
+          : guardadosDaPartida.has(cid) ? guardadosDaPartida.get(cid) ?? null
+          : destino.placements?.[cid] ?? null;
         let pos: GridPoint | null = guardada;
         if (pos) {
           const livre = canPlaceCharacter(
             novoBoard,
-            novosPersonagens as Record<string, Character>,
+            personagensRestaurados,
             pos,
             ch.width,
             ch.height,
@@ -1258,8 +1296,17 @@ export const useGameStore = create<GameStore>((set, get) => {
           );
           if (!livre) pos = null;
         }
-        novosPersonagens[cid] = { ...ch, position: pos, mapId };
+        personagensRestaurados[cid] = { ...ch, position: pos, mapId };
       }
+
+      // Os ocupantes previstos já estão no mapa ao calcular a chegada da unidade viajante.
+      const povoado = populate({
+        ...prev,
+        board: novoBoard,
+        characters: personagensRestaurados,
+        mapPopulation: guardarPosicoesDosResidentes(prev, origemId, opts.characterId),
+      }, destino);
+      const novosPersonagens = povoado.state.characters;
 
       // 4) A queda tem sua própria chegada e não aciona escadas no destino.
       let personagemChegou: Character | null = null;
@@ -1276,7 +1323,7 @@ export const useGameStore = create<GameStore>((set, get) => {
             get().showToast(`Não há espaço livre para ${ch.name} em "${destino.nome}".`);
             return false;
           }
-          if (pos) {
+          if (pos && !guardadosDaPartida.has(ch.id)) {
             nextMaps[mapId] = {
               ...destino,
               placements: { ...destino.placements, [ch.id]: pos },
@@ -1290,9 +1337,7 @@ export const useGameStore = create<GameStore>((set, get) => {
 
       // 5) Preset de visão do mapa (trancado no modo de jogo, se configurado)
       const novoEstado: AppState = {
-        ...prev,
-        board: novoBoard,
-        characters: novosPersonagens,
+        ...povoado.state,
         settings: {
           ...prev.settings,
           fogMode: destino.fog.mode,
@@ -1320,22 +1365,21 @@ export const useGameStore = create<GameStore>((set, get) => {
             })(),
       });
 
-      persistCurrent(novoEstado);
+      // Entrar num mapa e efetivar os seus ocupantes é uma só transição, sem debounce.
+      persistCurrent(novoEstado, true);
       saveMapCatalog({ ...catalog, maps: nextMaps }).catch((e) =>
         console.error('Erro ao salvar mapas:', e)
       );
 
       if (!opts.silent) {
-        const unidade = opts.characterId
-          ? prev.characters[opts.characterId]?.name
-          : null;
-        get().showToast(
-          unidade
-            ? opts.viaWaterFall
-              ? `${unidade} caiu em "${destino.nome}".${chegadaProxima ? ` Ponto indisponível: chegada próxima em (${chegadaProxima.x}, ${chegadaProxima.y}).` : ''}`
-              : `${unidade} passou para "${destino.nome}".`
-            : `Andar ativo: "${destino.nome}".`
-        );
+        const unidade = opts.characterId ? prev.characters[opts.characterId]?.name : null;
+        const mensagem = unidade
+          ? opts.viaWaterFall
+            ? `${unidade} caiu em "${destino.nome}".${chegadaProxima ? ` Ponto indisponível: chegada próxima em (${chegadaProxima.x}, ${chegadaProxima.y}).` : ''}`
+            : `${unidade} passou para "${destino.nome}".`
+          : `Andar ativo: "${destino.nome}".`;
+        const aviso = avisoDePovoamento(povoado.report);
+        get().showToast(aviso ? `${mensagem} Povoamento: ${aviso}.` : mensagem);
       }
       return true;
     },
@@ -1346,11 +1390,13 @@ export const useGameStore = create<GameStore>((set, get) => {
       if (!mapId || !catalog.maps[mapId]) return;
 
       const prev = get().appState;
+      if (prev.board.id !== mapId) return; // Um tabuleiro avulso não altera um mapa do Glossário.
       const atual = catalog.maps[mapId];
+      const residentes = posicoesDosResidentes(prev);
       const placements: Record<string, { x: number; y: number }> = {};
       for (const ch of Object.values(prev.characters)) {
-        // Só guarda neste mapa quem pertence a este andar
-        if ((ch.mapId ?? mapId) !== mapId) continue;
+        // Os residentes têm posição por partida; as demais unidades mantêm o formato legado.
+        if ((ch.mapId ?? mapId) !== mapId || residentes.has(ch.id)) continue;
         if (ch.position) placements[ch.id] = { ...ch.position };
       }
 
@@ -1648,10 +1694,7 @@ export const useGameStore = create<GameStore>((set, get) => {
           normalized.combat.activeCharacterId ||
           Object.keys(normalized.characters)[0] ||
           null;
-        const activeMapId =
-          normalized.board.id && mapsCatalog.maps[normalized.board.id]
-            ? normalized.board.id
-            : mapsCatalog.defaultMapId ?? Object.keys(mapsCatalog.maps)[0] ?? null;
+        const activeMapId = mapsCatalog.maps[normalized.board.id] ? normalized.board.id : null;
 
         // O mapa ativo manda no trancamento da visão (predefinição do mestre)
         const mapaAtivoInicial = activeMapId ? mapsCatalog.maps[activeMapId] : null;
@@ -1693,7 +1736,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         const defaultId = 'match_default_001';
         const mapaAtivoSampleId = mapsCatalog.maps[sample.board.id]
           ? sample.board.id
-          : mapsCatalog.defaultMapId;
+          : null;
         const amostraComAndares = atribuirAndares(
           sample,
           mapsCatalog,
@@ -1720,37 +1763,35 @@ export const useGameStore = create<GameStore>((set, get) => {
     },
 
     loadMatchState: async (matchId, name, newState) => {
-      const arsenal = get().arsenalCatalog;
-      const stateWithTitle: AppState = normalizeAppState({
+      // O debounce do jogo anterior não deve tomar o lugar da partida que está a ser aberta.
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+        const current = get();
+        await persistMatch(current.activeMatchId, current.appState);
+      }
+      const { arsenalCatalog: arsenal, mapCatalog: catalogo, activeScreen } = get();
+      const stateWithTitle = normalizeAppState({
         ...newState,
         matchName: name,
         weapons: { ...arsenal.weapons, ...newState.weapons },
         attacks: { ...arsenal.attacks, ...newState.attacks },
       });
-      await saveMatchRecord(matchId, name, stateWithTitle);
+      const mapaAtivo = catalogo.maps[stateWithTitle.board.id] ? stateWithTitle.board.id : null;
+      const estadoComAndares = atribuirAndares(stateWithTitle, catalogo, mapaAtivo);
+      const mapa = mapaAtivo ? catalogo.maps[mapaAtivo] : null;
+      const povoado = mapa && activeScreen === 'tabuleiro' ? populate(estadoComAndares, mapa) : null;
+      const state = povoado?.state ?? estadoComAndares;
+      await persistMatch(matchId, state);
       const est = await checkStorageEstimate();
-      const firstId =
-        stateWithTitle.combat.activeCharacterId ||
-        Object.keys(stateWithTitle.characters)[0] ||
-        null;
-      const catalogo = get().mapCatalog;
-      const mapaAtivo =
-        stateWithTitle.board.id && catalogo.maps[stateWithTitle.board.id]
-          ? stateWithTitle.board.id
-          : get().activeMapId ?? catalogo.defaultMapId;
-      const estadoComAndares = atribuirAndares(
-        stateWithTitle,
-        catalogo,
-        mapaAtivo
-      );
+      const firstId = state.combat.activeCharacterId || Object.keys(state.characters)[0] || null;
       set({
         activeMatchId: matchId,
         placementRequest: null,
-        appState: estadoComAndares,
+        appState: state,
         activeMapId: mapaAtivo,
-        activeFolderId: mapaAtivo
-          ? catalogo.maps[mapaAtivo]?.folderId ?? null
-          : null,
+        lastMapId: null,
+        activeFolderId: mapa?.folderId ?? null,
         selectedCharacterId: firstId,
         movementModeCharacterId: null,
         attackTargeting: null,
@@ -1758,15 +1799,27 @@ export const useGameStore = create<GameStore>((set, get) => {
         cameraResetNonce: get().cameraResetNonce + 1,
         storageEstimate: est,
       });
+      const aviso = povoado && avisoDePovoamento(povoado.report);
+      if (aviso) get().showToast(`Povoamento: ${aviso}.`);
     },
 
-    createNewMatch: async (name, width, height, useSample = false) => {
+    createNewMatch: async (name, width, height, useSample = false, startMapId) => {
       const id = uid('match');
-      const base = useSample
+      const map = startMapId ? get().mapCatalog.maps[startMapId] : null;
+      if (startMapId && !map) {
+        get().showToast('O mapa escolhido não está mais disponível.');
+        return;
+      }
+      const base = useSample && !map
         ? { ...createSampleEncounterState(), matchName: name }
         : createBlankMatchState(name, width, height);
-      await get().loadMatchState(id, name, base);
-      get().showToast(`Partida "${name}" carregada.`);
+      const start = map ? {
+        ...base,
+        board: boardDoMapa(map),
+        settings: { ...base.settings, fogMode: map.fog.mode, fogGlobalRange: map.fog.range, fogLocked: map.fog.locked },
+      } : base;
+      await get().loadMatchState(id, name, start);
+      if (!get().toastMessage?.startsWith('Povoamento:')) get().showToast(`Partida "${name}" carregada.`);
     },
 
     setMatchName: (name) => {
