@@ -504,7 +504,60 @@
   background: rgba(239, 68, 68, 0.24);
 }
 
-/* ---- Perfil de combate derivado ---- */
+/* ---- Área fixa da criatura ---- */
+
+.gridSize {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  padding: 12px;
+  border: 1px solid rgba(196, 137, 26, 0.32);
+  border-radius: 5px;
+  background: rgba(15, 13, 11, 0.48);
+}
+
+.gridSizeInfo {
+  flex: 1 1 230px;
+  min-width: 0;
+}
+
+.gridSizeTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-family: var(--font-titulo1);
+  font-size: 12px;
+  letter-spacing: 0.7px;
+  color: var(--color-dourado-200);
+  text-transform: uppercase;
+}
+
+.gridSize .hint {
+  margin: 5px 0 0;
+}
+
+.gridSizeBadge {
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(122, 80, 18, 0.38);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+.gridSizeFields {
+  display: grid;
+  flex: 1 1 248px;
+  max-width: 320px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* ---- Perfil de combate ---- */
 
 .profileGrid {
   display: grid;

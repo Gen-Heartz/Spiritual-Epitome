@@ -761,7 +761,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         presas: [...origem.presas],
         elementos: [...origem.elementos],
         itensExtraiveis: origem.itensExtraiveis.map((i) => ({ ...i })),
-        ajustes: origem.ajustes ? { ...origem.ajustes } : undefined,
+        ajustes: { ...origem.ajustes },
       };
 
       const nextCatalog: BestiaryCatalog = {

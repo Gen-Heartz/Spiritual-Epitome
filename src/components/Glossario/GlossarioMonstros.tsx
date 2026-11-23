@@ -39,6 +39,8 @@ import {
   importarBestiarioHeartzLink,
   listarMonstros,
   listarRegioes,
+  MONSTER_GRID_MAX,
+  MONSTER_GRID_MIN,
   normalizarBestiario,
   RARIDADES,
 } from '../../bestiary/bestiaryEngine';
@@ -47,6 +49,11 @@ import { TokenAvatar } from '../common/TokenAvatar';
 import styles from './GlossarioMonstros.module.css';
 
 type ElementoFiltro = 'ALL' | string;
+
+const GRID_SIZES = Array.from(
+  { length: MONSTER_GRID_MAX - MONSTER_GRID_MIN + 1 },
+  (_, index) => MONSTER_GRID_MIN + index
+);
 
 /** Ícone (lucide) de cada elemento — substitui os emojis coloridos. */
 const ELEMENTO_ICONE: Record<string, LucideIcon> = {
@@ -650,6 +657,32 @@ export const GlossarioMonstros: React.FC = () => {
                   </div>
                 </div>
 
+                {perfil && (
+                  <section className={styles.gridSize} aria-labelledby="monster-grid-size">
+                    <div className={styles.gridSizeInfo}>
+                      <h3 id="monster-grid-size" className={styles.gridSizeTitle}>
+                        <LayoutGrid size={14} aria-hidden="true" /> Tamanho no grid
+                        <span className={styles.gridSizeBadge} aria-hidden="true">{perfil.largura}×{perfil.altura}</span>
+                      </h3>
+                      <p className={styles.hint}>Escolha de 1 a 6 quadrados por lado. Os atributos não mudam esse tamanho.</p>
+                    </div>
+                    <div className={styles.gridSizeFields}>
+                      {(['largura', 'altura'] as const).map((lado) => (
+                        <label key={lado} className={styles.field}>
+                          <span className={styles.label}>{lado === 'largura' ? 'Largura' : 'Altura'}</span>
+                          <select
+                            className={styles.select}
+                            value={perfil[lado]}
+                            onChange={(e) => patch({ ajustes: { ...draft.ajustes, [lado]: Number(e.target.value) } })}
+                          >
+                            {GRID_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+                          </select>
+                        </label>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
                 {/* Regiões / Presas / Dieta */}
                 <section>
                   <h3 className={styles.subTitle}>
@@ -1212,9 +1245,9 @@ export const GlossarioMonstros: React.FC = () => {
                     <p className={styles.hint} style={{ marginTop: 8 }}>
                       A conversão é determinística: Resistência define a Vida,
                       Rapidez o Movimento, Força o Dano Físico e Impacto +
-                      Manipulação o Dano Mágico. Criaturas Grandes ou maiores
-                      recebem também o ataque <em>Investida</em>; com Dano
-                      Mágico &gt; 0 ganham <em>Descarga Elemental</em>.
+                      Manipulação o Dano Mágico. Com largura de pelo menos 2
+                      quadrados, a criatura recebe <em>Investida</em>; com Dano
+                      Mágico &gt; 0 ganha <em>Descarga Elemental</em>.
                     </p>
                   </section>
                 )}

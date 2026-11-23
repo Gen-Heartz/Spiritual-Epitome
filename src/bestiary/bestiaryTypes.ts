@@ -63,10 +63,10 @@ export interface BestiaryMonster {
   /** Elementos associados (rótulos em português) */
   elementos: string[];
   itensExtraiveis: MonsterLootItem[];
-  /** Ajustes manuais opcionais do mestre para o Tabuleiro */
-  ajustes?: {
-    largura?: number;
-    altura?: number;
+  /** Dimensões fixas no grid (em quadrados) e ajustes táticos opcionais. */
+  ajustes: {
+    largura: number;
+    altura: number;
     vida?: number;
     movimento?: number;
   };

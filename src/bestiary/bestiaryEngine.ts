@@ -103,6 +103,17 @@ function normalizarDieta(valor: string): string {
   return String(valor).trim();
 }
 
+/** Limites do Bestiário por lado, em quadrados. */
+export const MONSTER_GRID_MIN = 1;
+export const MONSTER_GRID_MAX = 6;
+
+function normalizarLadoNoGrid(raw: unknown, fallback = MONSTER_GRID_MIN): number {
+  const value = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(MONSTER_GRID_MIN, Math.min(MONSTER_GRID_MAX, Math.round(value)))
+    : fallback;
+}
+
 const num = (v: unknown): number => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
@@ -136,6 +147,7 @@ export function criarMonstroEmBranco(nome = 'Nova Criatura'): BestiaryMonster {
     },
     elementos: [],
     itensExtraiveis: [],
+    ajustes: { largura: MONSTER_GRID_MIN, altura: MONSTER_GRID_MIN },
   };
 }
 
@@ -220,6 +232,11 @@ export function normalizarMonstro(
       : criadoEm;
 
   const presasRaw = raw.presas ?? raw.prey;
+  const ajustes = raw.ajustes && typeof raw.ajustes === 'object' ? raw.ajustes : {};
+  // Na leitura de fichas antigas, congela a área usada antes desta edição.
+  // Registros novos ou já convertidos trazem as duas dimensões no próprio cadastro.
+  const somaLegada = habilidades.fisico.resistencia + habilidades.fisico.forca;
+  const ladoLegado = somaLegada < 15 ? 1 : somaLegada < 28 ? 2 : somaLegada < 39 ? 3 : 4;
 
   return {
     id: String(raw.id || idFallback || base.id),
@@ -240,21 +257,12 @@ export function normalizarMonstro(
     habilidades,
     elementos,
     itensExtraiveis,
-    ajustes:
-      raw.ajustes && typeof raw.ajustes === 'object'
-        ? {
-            largura: raw.ajustes.largura
-              ? Math.max(1, Math.min(6, num(raw.ajustes.largura)))
-              : undefined,
-            altura: raw.ajustes.altura
-              ? Math.max(1, Math.min(6, num(raw.ajustes.altura)))
-              : undefined,
-            vida: raw.ajustes.vida ? num(raw.ajustes.vida) : undefined,
-            movimento: raw.ajustes.movimento
-              ? num(raw.ajustes.movimento)
-              : undefined,
-          }
-        : undefined,
+    ajustes: {
+      largura: normalizarLadoNoGrid(ajustes.largura, ladoLegado),
+      altura: normalizarLadoNoGrid(ajustes.altura, ladoLegado),
+      vida: ajustes.vida ? num(ajustes.vida) : undefined,
+      movimento: ajustes.movimento ? num(ajustes.movimento) : undefined,
+    },
   };
 }
 
@@ -353,18 +361,11 @@ export function calcularPerfilCombate(
   );
   const danoMagico = Math.max(0, Math.round((g.impacto + g.manipulacao) * 0.4));
 
-  const somaTamanho = f.resistencia + f.forca;
-  const indiceTamanho =
-    somaTamanho < 15 ? 0 : somaTamanho < 28 ? 1 : somaTamanho < 39 ? 2 : 3;
-
-  const largura = Math.max(
-    1,
-    Math.min(6, monstro.ajustes?.largura ?? indiceTamanho + 1)
-  );
-  const altura = Math.max(
-    1,
-    Math.min(6, monstro.ajustes?.altura ?? indiceTamanho + 1)
-  );
+  const largura = normalizarLadoNoGrid(monstro.ajustes?.largura);
+  const altura = normalizarLadoNoGrid(monstro.ajustes?.altura);
+  const classificacaoTamanho = largura === altura && largura <= CLASSIFICACAO_TAMANHO.length
+    ? CLASSIFICACAO_TAMANHO[largura - 1]
+    : `Personalizado (${largura}×${altura})`;
 
   return {
     totalPontos,
@@ -377,7 +378,7 @@ export function calcularPerfilCombate(
     iniciativa: f.rapidez,
     largura,
     altura,
-    classificacaoTamanho: CLASSIFICACAO_TAMANHO[indiceTamanho],
+    classificacaoTamanho,
   };
 }
 
@@ -502,8 +503,8 @@ export function converterMonstroParaTabuleiro(
     weaponIds: [arma.id],
     position: null,
     facing: Direction.South,
-    width: Math.max(1, Math.min(6, opcoes.largura ?? perfil.largura)),
-    height: Math.max(1, Math.min(6, opcoes.altura ?? perfil.altura)),
+    width: normalizarLadoNoGrid(opcoes.largura ?? perfil.largura),
+    height: normalizarLadoNoGrid(opcoes.altura ?? perfil.altura),
   };
 
   return { character, weapons: [arma], attacks: ataques, perfil };

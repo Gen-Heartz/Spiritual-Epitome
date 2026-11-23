@@ -70,7 +70,7 @@ describe('Bestiário do Glossário — base Heartz-Link', () => {
     expect(m.criadoEm).toBe(Date.parse('2026-04-19T08:08:57.978Z'));
   });
 
-  it('deriva Vida, Movimento, Danos e tamanho dos Pontos de Classificação', () => {
+  it('deriva Vida, Movimento e Danos dos Pontos de Classificação', () => {
     const raposa = normalizarMonstro({
       name: 'Raposa',
       skills: {
@@ -88,7 +88,9 @@ describe('Bestiário do Glossário — base Heartz-Link', () => {
     expect(perfil.danoMagico).toBe(4); // round((6 + 5) × 0.4)
     expect(perfil.largura).toBe(1);
     expect(perfil.altura).toBe(1);
+  });
 
+  it('conserva a área de fichas legadas e não a recalcula após editar os atributos', () => {
     const armadura = normalizarMonstro({
       name: 'Armadura Viva',
       skills: {
@@ -99,8 +101,29 @@ describe('Bestiário do Glossário — base Heartz-Link', () => {
     const pArmadura = calcularPerfilCombate(armadura);
     expect(pArmadura.vida).toBe(64);
     expect(pArmadura.nivelAmeaca).toBe(3);
-    expect(pArmadura.largura).toBe(3);
-    expect(pArmadura.altura).toBe(3);
+    expect(armadura.ajustes).toMatchObject({ largura: 3, altura: 3 });
+    armadura.habilidades.fisico.forca = 0;
+    armadura.habilidades.fisico.resistencia = 0;
+    const reaberta = normalizarMonstro(JSON.parse(JSON.stringify(armadura)));
+    expect(calcularPerfilCombate(reaberta)).toMatchObject({ largura: 3, altura: 3, vida: 10 });
+  });
+
+  it('partidas usam tamanho 1×1 de uma ficha nova até que o mestre escolha outro', () => {
+    const monstro = criarMonstroEmBranco();
+    monstro.habilidades.fisico.forca = 40;
+    monstro.habilidades.fisico.resistencia = 30;
+    expect(converterMonstroParaTabuleiro(monstro).character).toMatchObject({ width: 1, height: 1 });
+    monstro.ajustes = { largura: 5, altura: 2 };
+    const convertido = converterMonstroParaTabuleiro(monstro);
+    expect(convertido.character).toMatchObject({ width: 5, height: 2 });
+    expect(convertido.perfil.classificacaoTamanho).toBe('Personalizado (5×2)');
+  });
+
+  it('normaliza os lados separadamente ao carregar ajustes de um backup', () => {
+    const monstro = normalizarMonstro({ ajustes: { largura: '13', altura: 2.3, vida: 21, movimento: 4 } });
+    expect(monstro.ajustes).toEqual({ largura: 6, altura: 2, vida: 21, movimento: 4 });
+    expect(converterMonstroParaTabuleiro(monstro).character).toMatchObject({ width: 6, height: 2, hpMax: 21, movement: 4 });
+    expect(normalizarMonstro({ ajustes: { largura: 0, altura: -2 } }).ajustes).toMatchObject({ largura: 1, altura: 1 });
   });
 
   it('respeita ajustes manuais do mestre sobre os valores derivados', () => {

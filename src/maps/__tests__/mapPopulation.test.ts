@@ -7,7 +7,7 @@ import { criarFichaEmBranco, converterFichaParaTabuleiro } from '../../epitome/e
 import { useGameStore } from '../../store/useGameStore';
 import { Direction, type Character } from '../../types';
 import { boardDoMapa, normalizarCatalogoMapas, normalizarMapa } from '../mapEngine';
-import { povoarMapa } from '../mapPopulation';
+import { monsterChoice, povoarMapa } from '../mapPopulation';
 
 vi.mock('../../db/database', async (load) => ({
   ...await load<typeof import('../../db/database')>(),
@@ -176,6 +176,17 @@ describe('Povoamento do mapa', () => {
     expect(store().fallIntoWater(traveler.id, { x: 1, y: 3 })).toBe(true);
     expect(copied(monstro.nome)).toHaveLength(3);
     expect(pos(traveler.id)).toEqual({ x: 2, y: 2 });
+  });
+
+  it('usa a largura e a altura personalizadas do Bestiário para povoar a área inteira', () => {
+    const monstroEditado = { ...monstro, ajustes: { ...monstro.ajustes, largura: 3, altura: 1 } };
+    const map = normalizarMapa({ id: 'retangular', largura: 8, altura: 4, residents: [first, { ...second, x: 5, y: 2 }] });
+    const sources = { ...cols(), bestiary: { monsters: { [monstroEditado.id]: monstroEditado } } };
+    expect(monsterChoice(monstroEditado)).toMatchObject({ width: 3, height: 1 });
+    let id = 0;
+    const { state, report } = povoarMapa({ ...createBlankMatchState(), board: boardDoMapa(map) }, map, sources, () => `token${++id}`);
+    expect(report).toEqual({ added: 2, moved: 0, reserve: 0, missing: 0 });
+    expect(state.characters.token2).toMatchObject({ width: 3, height: 1, position: { x: 5, y: 2 } });
   });
 
   it('prioriza os lugares demarcados válidos antes de buscar alternativas para os bloqueados', () => {

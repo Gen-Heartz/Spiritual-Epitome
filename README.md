@@ -48,6 +48,10 @@ Em **Glossário → Locais → Mapas → Spawn**, clique em **Adicionar ponto** 
 
 No Tabuleiro, escolha **Ponto de spawn** ao criar um personagem, invocar uma ficha ou posicionar uma unidade da reserva. Também é possível usar a **Primeira casa livre** ou arrastar a unidade manualmente. Se a casa escolhida estiver bloqueada, ocupada ou for pequena para a unidade, o Tabuleiro procura a área livre mais próxima. Se não houver espaço, a unidade fica na reserva. Os pontos pertencem ao mapa, não aos personagens.
 
+## Tamanho dos monstros no grid
+
+Em **Glossário → Monstros**, abra uma ficha e defina **Largura** e **Altura** em **Tamanho no grid** (1 a 6 quadrados por lado). A escolha é salva na criatura e usada em novas invocações e no povoamento de mapas. Editar Força ou Resistência não muda as dimensões. Fichas novas começam em 1×1; fichas antigas conservam o tamanho anterior ao serem carregadas.
+
 ## Povoamento do mapa: NPCs e monstros
 
 1. No editor **Glossário → Locais → Mapas**, abra **Povoamento**. **NPCs** lista as **Fichas** salvas; **Monstros** lista o **Bestiário** do Glossário. Escolha uma unidade e clique em **Marcar no grid**.
