@@ -38,7 +38,8 @@ Abra **Fichas → Criar Ficha** ou edite um personagem existente e acesse a aba 
 ## Caminhada e visão no Tabuleiro
 
 - Dê um **clique duplo no personagem** ou use **Mover pelo Tabuleiro**. Ao escolher uma casa destacada, o personagem percorre a rota exibida no grid, casa por casa, respeitando o alcance, o terreno e as outras unidades. Os números mostram o custo acumulado para chegar a cada casa alcançável, mesmo com o zoom afastado.
-- No modo **Exploração** (noite), a névoa segue a unidade que caminha e recalcula a área visível a cada casa. O alcance de visão e o bloqueio por paredes continuam valendo. Em repouso, a visão volta a usar a unidade selecionada (ou a primeira posicionada).
+- No modo **Exploração** (noite), a névoa segue a unidade que caminha e recalcula a área visível a cada casa. O alcance de visão e o bloqueio por paredes continuam valendo. Em repouso, a visão volta a usar o NPC ou a ficha selecionada (ou o primeiro posicionado). Monstros do Bestiário não revelam o mapa.
+- Em **Exploração**, sem NPC nem ficha no grid, todo o mapa fica escuro, mesmo com intensidade reduzida, monstros em jogo ou unidades na reserva. A **Pré-visualização da névoa** no editor também fica escura sem referência de visão; desative-a para ver o terreno enquanto edita.
 - Ao arrastar uma unidade que já está posicionada, o deslocamento continua livre: se houver uma rota transitável, ela é animada; se não houver, a unidade é só reposicionada, sem revelar um trajeto através da parede. Colocar uma unidade da reserva continua instantâneo.
 - A rota concluída vale **uma ação** no histórico; escadas ligadas só são acionadas no destino. `Esc` cancela uma caminhada em curso. Com a preferência de movimento reduzido do sistema, a unidade vai direto ao destino.
 
@@ -62,7 +63,7 @@ As unidades já entram com os atributos e ataques dos cadastros existentes. Um N
 
 Se uma posição inicial ficar bloqueada ou ocupada, o Tabuleiro tenta a área livre mais próxima. Se não houver espaço, mantém a unidade na reserva. Os mapas e seu povoamento acompanham o **backup completo do Grimório**, que inclui as Fichas e o Bestiário; mapas antigos continuam a funcionar sem povoamento.
 
-## Água e ligações de queda
+## Água, buracos e ligações de queda
 
 As ferramentas de água estão em **Glossário → Locais → Mapas**, junto aos demais terrenos, e no seletor **Água** da barra do **Tabuleiro**. Os custos abaixo são por passo reto; a regra de diagonais escolhida ainda vale.
 
@@ -72,10 +73,11 @@ As ferramentas de água estão em **Glossário → Locais → Mapas**, junto aos
 | **2 · Nado** | Nadando, sem teste adicional | **3** |
 | **3 · Profunda** | Não pode entrar por movimento normal nem por arrasto | Bloqueada |
 
-- Para ligar **Água 3** a outro mapa, use **Navegação → Ligar queda**, clique na casa profunda e selecione o mapa de destino. Clique em **Escolher casa de chegada**, marque uma casa no grid do destino e confirme. Cada casa profunda tem sua própria ligação de ida, sem escada de retorno automática.
-- No **Tabuleiro**, selecione a unidade, use **Água → Registrar queda** e clique na casa profunda. Se estiver ligada, a unidade chega à casa marcada. Se não couber ali, chega à área livre mais próxima; se não houver espaço no destino, a queda não muda o mapa. Sem ligação, a unidade cai no mapa atual e gasta **todo o deslocamento** para sair para uma única casa adjacente válida.
+- Em **Terrenos → Buraco**, pinte os quadrados que bloqueiam a caminhada e o arrasto sem bloquear a linha de visão, como **Água 3**.
+- Para ligar **Água 3** ou um **Buraco** a outro mapa, use **Navegação → Ligar queda**, clique na casa desejada e selecione o mapa de destino. Clique em **Escolher casa de chegada**, marque uma casa no grid do destino e confirme. Cada casa de queda tem sua própria ligação de ida, sem escada de retorno automática.
+- No **Tabuleiro**, selecione a unidade, use **Água → Registrar queda** ou **Buraco → Registrar queda** e clique na casa correspondente. Se estiver ligada, a unidade chega à casa marcada. Se não couber ali, chega à área livre mais próxima; se não houver espaço no destino, a queda não muda o mapa. Sem ligação, a unidade cai no mapa atual e gasta **todo o deslocamento** para sair para uma única casa adjacente válida.
 - Uma ligação sem casa marcada (inclusive dos backups antigos) usa o **spawn padrão do destino**, se definido, ou procura uma casa livre. Se o destino for editado e a casa marcada deixar de ser válida, o editor permite trocá-la.
-- Os terrenos, pontos de spawn e ligações com suas coordenadas ficam guardados nos mapas e no **backup completo do Grimório**. As ligações só existem enquanto a casa de origem for Água 3.
+- Os terrenos, pontos de spawn e ligações com suas coordenadas ficam guardados nos mapas e no **backup completo do Grimório**. As ligações são removidas ao apagar ou trocar o terreno da casa de origem.
 
 ## Scripts
 

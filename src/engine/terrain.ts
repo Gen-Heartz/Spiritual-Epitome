@@ -1,4 +1,4 @@
-import type { ActiveTool, TerrainType, WaterTerrain } from '../types';
+import type { ActiveTool, FallTerrain, TerrainType, WaterTerrain } from '../types';
 
 /** Custo extra sobre o passo da regra diagonal. Infinito bloqueia a passagem; a visão é calculada à parte. */
 export const TERRAIN_EXTRA: Record<TerrainType, number> = {
@@ -8,6 +8,7 @@ export const TERRAIN_EXTRA: Record<TerrainType, number> = {
   water_1: 1,
   water_2: 2,
   water_3: Infinity,
+  pit: Infinity,
 };
 
 export const WATER_LEVELS: readonly WaterTerrain[] = ['water_1', 'water_2', 'water_3'];
@@ -23,12 +24,18 @@ export const WATER_STYLE: Record<WaterTerrain, {
   water_3: { level: 3, name: 'Profunda', hint: 'Entrada bloqueada · queda do mestre', fill: '#111f3a', line: '#a9a4f8' },
 };
 
+export const PIT_STYLE = { fill: '#362631', line: '#e7ad92', core: '#100b13' } as const;
+
+export function isFallTerrain(value: unknown): value is FallTerrain {
+  return value === 'water_3' || value === 'pit';
+}
+
 export function isWaterTerrain(value: unknown): value is WaterTerrain {
   return value === 'water_1' || value === 'water_2' || value === 'water_3';
 }
 
 export function isTerrainType(value: unknown): value is TerrainType {
-  return value === 'normal' || value === 'impassable' || value === 'difficult' || isWaterTerrain(value);
+  return value === 'normal' || value === 'impassable' || value === 'difficult' || value === 'pit' || isWaterTerrain(value);
 }
 
 export function blocksMovement(terrain: TerrainType): boolean {
@@ -45,6 +52,7 @@ export function terrainDescription(terrain: TerrainType): string {
     const { level, name, hint } = WATER_STYLE[terrain];
     return `Água ${level} · ${name} (${hint})`;
   }
+  if (terrain === 'pit') return 'Buraco (entrada bloqueada · queda do mestre)';
   if (terrain === 'impassable') return 'Obstáculo impassável';
   if (terrain === 'difficult') return 'Terreno difícil (2)';
   return 'Normal (1)';

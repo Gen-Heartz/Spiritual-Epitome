@@ -496,6 +496,7 @@ export function converterMonstroParaTabuleiro(
     id: charId,
     name: monstro.nome,
     imageId: monstro.imagemId || '',
+    isMonster: true,
     hpMax: perfil.vida,
     hpCurrent: perfil.vida,
     movement: perfil.movimento,

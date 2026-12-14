@@ -1,8 +1,8 @@
-import { Board, Character, TerrainType } from '../types';
+import { Board, Character, FallTerrain, TerrainType } from '../types';
 import { canPlaceCharacter, cellKey, getOccupiedCells, type GridPoint } from '../engine/geometry';
-import { blocksMovement, isTerrainType } from '../engine/terrain';
+import { blocksMovement, isFallTerrain, isTerrainType } from '../engine/terrain';
 import {
-  DeepWaterLink,
+  FallLink,
   GameMap,
   MAP_DEFAULT_FOG_RANGE,
   MAP_DEFAULT_HEIGHT,
@@ -68,6 +68,7 @@ export function criarMapaEmBranco(
     terrain: {},
     stairs: [],
     deepWaterLinks: {},
+    pitLinks: {},
     spawnPoints: [],
     defaultSpawnId: null,
     residents: [],
@@ -95,6 +96,7 @@ export function mapaAPartirDoTabuleiro(
     terrain: { ...board.terrain },
     stairs: [],
     deepWaterLinks: {},
+    pitLinks: {},
     spawnPoints: [],
     defaultSpawnId: null,
     residents: [],
@@ -177,12 +179,19 @@ export function normalizarResidentes(raw: unknown): MapResident[] {
   return residents;
 }
 
-/** Ligações antigas guardavam somente o id do destino. A chegada segue automática até ser escolhida. */
-export function filterDeepWaterLinks(raw: unknown, terrain: GameMap['terrain'], sourceId: string): Record<string, DeepWaterLink> {
-  const links: Record<string, DeepWaterLink> = {};
+// Mantém o campo dos mapas anteriores sem misturar as ligações de terrenos diferentes.
+export const FALL_LINK_FIELDS = { water_3: 'deepWaterLinks', pit: 'pitLinks' } as const;
+
+export function fallLinkAt(map: GameMap | null | undefined, cell: string, terrain = map?.terrain[cell]): FallLink | undefined {
+  return isFallTerrain(terrain) ? map?.[FALL_LINK_FIELDS[terrain]]?.[cell] : undefined;
+}
+
+/** Ligações antigas de água guardavam somente o id do destino. */
+function filterFallLinks(raw: unknown, terrain: GameMap['terrain'], sourceId: string, kind: FallTerrain): Record<string, FallLink> {
+  const links: Record<string, FallLink> = {};
   if (!raw || typeof raw !== 'object') return links;
   for (const [cell, value] of Object.entries(raw)) {
-    if (terrain[cell] !== 'water_3') continue;
+    if (terrain[cell] !== kind) continue;
     const data = typeof value === 'string' ? { targetMapId: value, arrival: null } : value;
     const targetMapId = data?.targetMapId;
     if (typeof targetMapId === 'string' && targetMapId && targetMapId !== sourceId) {
@@ -190,6 +199,13 @@ export function filterDeepWaterLinks(raw: unknown, terrain: GameMap['terrain'], 
     }
   }
   return links;
+}
+
+export function filterMapFallLinks(raw: { deepWaterLinks?: unknown; pitLinks?: unknown }, terrain: GameMap['terrain'], sourceId: string) {
+  return {
+    deepWaterLinks: filterFallLinks(raw.deepWaterLinks, terrain, sourceId, 'water_3'),
+    pitLinks: filterFallLinks(raw.pitLinks, terrain, sourceId, 'pit'),
+  };
 }
 
 /** Normaliza um mapa vindo do banco local ou de um ficheiro importado. */
@@ -253,7 +269,7 @@ export function normalizarMapa(raw: any, idFallback?: string): GameMap {
     altura,
     terrain,
     stairs,
-    deepWaterLinks: filterDeepWaterLinks(raw.deepWaterLinks, terrain, id),
+    ...filterMapFallLinks(raw, terrain, id),
     ...normalizeMapSpawns(raw.spawnPoints, raw.defaultSpawnId, largura, altura),
     residents: normalizarResidentes(raw.residents),
     fog: { mode, range, locked: fogRaw.locked === true },
@@ -321,6 +337,7 @@ function linkedMapIds(map: GameMap): string[] {
   return [
     ...map.stairs.flatMap((stair) => stair.targetMapId ? [stair.targetMapId] : []),
     ...Object.values(map.deepWaterLinks ?? {}).map((link) => link.targetMapId),
+    ...Object.values(map.pitLinks ?? {}).map((link) => link.targetMapId),
   ];
 }
 

@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, MapPin, Target, Waves } from 'lucide-react';
+import { ArrowDown, ArrowUp, CircleArrowDown, MapPin, Target, Waves } from 'lucide-react';
 import { cellKey, type GridPoint } from '../../engine/geometry';
-import { isWaterTerrain, terrainDescription, WATER_STYLE } from '../../engine/terrain';
+import { isWaterTerrain, PIT_STYLE, terrainDescription, WATER_STYLE } from '../../engine/terrain';
 import { validMapAnchor } from '../../maps/mapEngine';
 import type { GameMap } from '../../maps/mapTypes';
 import { ModalDialog } from '../Modals/ModalDialog';
@@ -45,6 +45,7 @@ export function MapArrivalPicker({ map, from, initial, onSave, onDismiss }: {
               const k = cellKey(x, y);
               const tipo = map.terrain[k];
               const water = isWaterTerrain(tipo) ? WATER_STYLE[tipo] : null;
+              const pit = tipo === 'pit' ? PIT_STYLE : null;
               const stair = stairs.get(k);
               const spawn = spawns.get(k);
               const disabled = !validMapAnchor(map, { x, y });
@@ -61,7 +62,7 @@ export function MapArrivalPicker({ map, from, initial, onSave, onDismiss }: {
                     stair ? styles.cellStair : '',
                     disabled ? styles.cellUnavailable : '', selected ? styles.cellArrivalSelected : '',
                   ].join(' ')}
-                  style={{ background: water?.fill ?? ((x + y) % 2 === 0 ? '#151b26' : '#181f2c'), color: water?.line }}
+                  style={{ background: water?.fill ?? pit?.fill ?? ((x + y) % 2 === 0 ? '#151b26' : '#181f2c'), color: water?.line ?? pit?.line }}
                   title={`${label} — ${terrainDescription(tipo ?? 'normal')}${spawn ? ` — ${spawn.label}` : ''}${stair ? ` — ${stair.label}` : ''}`}
                   aria-label={label}
                   aria-pressed={selected}
@@ -80,7 +81,8 @@ export function MapArrivalPicker({ map, from, initial, onSave, onDismiss }: {
                   {selected ? <Target className={styles.arrivalGlyph} size={16} aria-hidden="true" />
                     : stair ? (stair.direction === 'up' ? <ArrowUp size={13} className={styles.stairUp} /> : <ArrowDown size={13} className={styles.stairDown} />)
                     : spawn ? <MapPin size={14} className={styles.arrivalGlyph} aria-hidden="true" />
-                    : water ? <Waves size={12} aria-hidden="true" /> : null}
+                    : water ? <Waves size={12} aria-hidden="true" />
+                    : pit ? <CircleArrowDown size={15} className={styles.pitGlyph} aria-hidden="true" /> : null}
                 </button>
               );
             })}

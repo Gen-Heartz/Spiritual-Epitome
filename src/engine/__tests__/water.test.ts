@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Direction, type Board, type Character } from '../../types';
-import { canPlaceCharacter, isInDeepWater } from '../geometry';
+import { canPlaceCharacter, fallTerrainUnder } from '../geometry';
 import { calculateReachableCells, findFreeMovePath } from '../movement';
 import { hasCellLoS } from '../los';
 import { linhaDeVisaoLivre } from '../vision';
@@ -36,7 +36,7 @@ describe('Terrenos de água', () => {
     expect(findFreeMovePath(board, units, strong, deep)).toBeNull();
     expect(findFreeMovePath(board, units, strong, otherSide)).toBeNull();
     expect(canPlaceCharacter(board, units, deep, 1, 1, unit.id)).toBe(false);
-    expect(canPlaceCharacter(board, units, deep, 1, 1, unit.id, { allowDeepWater: true })).toBe(true);
+    expect(canPlaceCharacter(board, units, deep, 1, 1, unit.id, { allowFallTerrain: 'water_3' as const })).toBe(true);
   });
 
   it('aplica a maior penalidade do footprint, sem duplicar custos de nado', () => {
@@ -50,7 +50,7 @@ describe('Terrenos de água', () => {
 
   it('permite só um passo legal para sair de água 3, com o custo de todo o deslocamento', () => {
     const fallen: Character = { ...unit, position: { x: 3, y: 0 } };
-    expect(isInDeepWater(board, fallen)).toBe(true);
+    expect(fallTerrainUnder(board, fallen)).toBe('water_3');
     const exits = calculateReachableCells(board, { [fallen.id]: fallen }, fallen);
     expect([...exits.keys()].sort()).toEqual(['2,0', '4,0']);
     expect(exits.get('4,0')?.cost).toBe(5);
@@ -61,7 +61,7 @@ describe('Terrenos de água', () => {
 
   it('não permite que a queda ignore paredes ou outras unidades', () => {
     const occupant: Character = { ...unit, id: 'aliado', position: { x: 3, y: 0 } };
-    const fall = { allowDeepWater: true };
+    const fall = { allowFallTerrain: 'water_3' as const };
     expect(canPlaceCharacter(board, { aliado: occupant }, occupant.position!, 1, 1, unit.id, fall)).toBe(false);
     const withWall: Board = { ...board, terrain: { ...board.terrain, '4,0': 'impassable' } };
     expect(canPlaceCharacter(withWall, units, { x: 3, y: 0 }, 2, 1, unit.id, fall)).toBe(false);

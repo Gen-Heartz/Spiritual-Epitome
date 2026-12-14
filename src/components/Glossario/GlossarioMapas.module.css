@@ -783,7 +783,7 @@
 .toolGroup .subTitle { margin: 0; }
 .toolChip svg { flex: 0 0 auto; }
 
-.waterLinkPanel {
+.fallLinkPanel {
   display: grid;
   gap: 8px;
   margin-bottom: 8px;
@@ -794,7 +794,7 @@
   font-size: 12px;
 }
 
-.waterLinkHead {
+.fallLinkHead {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -803,17 +803,19 @@
   color: var(--color-pergaminho-200);
 }
 
-.waterLinkHead p { margin: 0; color: var(--color-pergaminho-400); }
-.waterLinkFields {
+.fallLinkHead p { margin: 0; color: var(--color-pergaminho-400); }
+.fallLinkFields {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   align-items: start;
   gap: 9px 12px;
 }
 
-.waterLinkFields .btnSecondary { min-height: 34px; }
+.fallLinkFields .btnSecondary { min-height: 34px; }
 
 /* ---- Marcadores e seletor de chegada ---- */
+
+.pitGlyph { background: #100b13; border-radius: 50%; }
 
 .depthNumber, .cellLinkGlyph {
   position: absolute;
@@ -864,7 +866,7 @@
 
 @media (max-width: 640px) {
   .toolGroup { grid-template-columns: minmax(0, 1fr); }
-  .waterLinkFields { grid-template-columns: minmax(0, 1fr); }
+  .fallLinkFields { grid-template-columns: minmax(0, 1fr); }
   .spawnDefault { padding-inline: 7px; }
   .spawnDefault span { display: none; }
 }

@@ -1058,7 +1058,7 @@ export const RightSidebar: React.FC = () => {
                     <strong>Arrastar personagem</strong>: move livremente pelo grid, sem limite de deslocamento.
                   </li>
                   <li>
-                    <strong>Água → Registrar queda</strong>: clique na unidade e depois em uma casa de nível 3. A caminhada normal não entra nessas casas.
+                    <strong>Água ou Buraco → Registrar queda</strong>: selecione a unidade e clique na casa correspondente (Água 3 ou Buraco). A caminhada normal não entra nessas casas.
                   </li>
                   <li>
                     <strong>Arrastar seta dourada</strong>: gira orientação entre as 8 direções.

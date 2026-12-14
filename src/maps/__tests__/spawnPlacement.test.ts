@@ -140,7 +140,7 @@ describe('Spawns de mapa', () => {
 
 describe('Chegada da queda', () => {
   it('usa a casa de chegada da Água 3, sem acionar as escadas, e grava a chegada', () => {
-    expect(store().fallIntoWater('hero', { x: 2, y: 3 })).toBe(true);
+    expect(store().fallIntoTerrain('hero', { x: 2, y: 3 }, 'water_3')).toBe(true);
     expect(store().activeMapId).toBe('gruta');
     expect(position('hero')).toEqual(drop);
     expect(store().appState.settings.fogMode).toBe('exploration');
@@ -151,14 +151,14 @@ describe('Chegada da queda', () => {
 
   it('permite uma ligação antiga sem coordenada e usa o spawn padrão do destino, quando definido', () => {
     expect(currentMap().deepWaterLinks?.['3,3']).toEqual(legacyLink);
-    expect(store().fallIntoWater('hero', { x: 3, y: 3 })).toBe(true);
+    expect(store().fallIntoTerrain('hero', { x: 3, y: 3 }, 'water_3')).toBe(true);
     expect(position('hero')).toEqual({ x: 2, y: 2 });
   });
 
   it('busca uma área próxima se ocuparem a casa, sem levar outras unidades junto', () => {
     store().upsertMap({ ...store().mapCatalog.maps.gruta, placements: { guarda: drop } });
     store().upsertCharacter(unit('guarda', { mapId: 'gruta' }));
-    expect(store().fallIntoWater('hero', { x: 2, y: 3 })).toBe(true);
+    expect(store().fallIntoTerrain('hero', { x: 2, y: 3 }, 'water_3')).toBe(true);
     expect(position('guarda')).toEqual(drop);
     expect(position('hero')).toEqual({ x: 5, y: 3 });
     expect(store().toastMessage).toContain('Ponto indisponível');
@@ -168,7 +168,7 @@ describe('Chegada da queda', () => {
     const cave = store().mapCatalog.maps.gruta;
     store().upsertMap({ ...cave, terrain: { '7,4': 'water_3', '6,5': 'impassable' } });
     store().upsertCharacter(unit('hero', { width: 2, height: 2, position: { x: 0, y: 4 } }));
-    expect(store().fallIntoWater('hero', { x: 2, y: 3 })).toBe(true);
+    expect(store().fallIntoTerrain('hero', { x: 2, y: 3 }, 'water_3')).toBe(true);
     expect(position('hero')).toEqual({ x: 5, y: 3 });
     expect(store().appState.board.terrain['7,4']).toBe('water_3');
     expect(canPlaceCharacter(store().appState.board, store().appState.characters, position('hero')!, 2, 2, 'hero')).toBe(true);
@@ -178,12 +178,12 @@ describe('Chegada da queda', () => {
     const cave = store().mapCatalog.maps.gruta;
     const terrain = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`${i % 4},${Math.floor(i / 4)}`, 'impassable' as TerrainType]));
     store().upsertMap({ ...cave, largura: 4, altura: 4, terrain });
-    expect(store().fallIntoWater('hero', { x: 2, y: 3 })).toBe(false);
+    expect(store().fallIntoTerrain('hero', { x: 2, y: 3 }, 'water_3')).toBe(false);
     expect(store().activeMapId).toBe('cais');
     expect(position('hero')).toEqual({ x: 1, y: 3 });
     expect(currentMap().deepWaterLinks?.['2,3']).toEqual(link);
     store().upsertMap({ ...cave, largura: 4, altura: 4, terrain: {} });
-    expect(store().fallIntoWater('hero', { x: 2, y: 3 })).toBe(true);
+    expect(store().fallIntoTerrain('hero', { x: 2, y: 3 }, 'water_3')).toBe(true);
     expect(position('hero')).toEqual({ x: 3, y: 3 });
   });
 

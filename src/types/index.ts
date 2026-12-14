@@ -14,7 +14,8 @@ export enum Direction {
 }
 
 export type WaterTerrain = 'water_1' | 'water_2' | 'water_3';
-export type TerrainType = 'normal' | 'impassable' | 'difficult' | WaterTerrain;
+export type TerrainType = 'normal' | 'impassable' | 'difficult' | 'pit' | WaterTerrain;
+export type FallTerrain = 'water_3' | 'pit';
 
 export type ImpactZone = 'red' | 'orange' | 'yellow';
 
@@ -45,6 +46,8 @@ export interface Character {
   facing: Direction;
   width: number;
   height: number;
+  /** Criaturas do Bestiário não revelam a névoa de exploração. */
+  isMonster?: boolean;
   /** ID da ficha Spiritual-Epitome vinculada, quando criado/importado das Fichas */
   fichaId?: string;
   /** Resumo vivo dos recursos e atributos de combate/magia do Spiritual-Epitome */
@@ -225,7 +228,7 @@ export interface AppState {
 
 // === Tipos Auxiliares de UI e Resolução ===
 
-export type ActiveTool = 'select' | `terrain_${TerrainType}` | 'water_fall' | 'los_ruler';
+export type ActiveTool = 'select' | `terrain_${TerrainType}` | 'water_fall' | 'pit_fall' | 'los_ruler';
 
 export interface ReachableCell {
   x: number;

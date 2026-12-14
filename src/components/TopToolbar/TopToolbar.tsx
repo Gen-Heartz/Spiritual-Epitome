@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  CircleArrowDown,
   Crosshair,
   Eraser,
   ArrowDown,
@@ -42,6 +43,7 @@ export const TopToolbar: React.FC = () => {
   const activeTool = useGameStore((s) => s.activeTool);
   const terrainTool = terrainForTool(activeTool);
   const waterTool = activeTool === 'water_fall' ? 'water_fall' : isWaterTerrain(terrainTool) ? terrainTool : '';
+  const pitTool = activeTool === 'pit_fall' || activeTool === 'terrain_pit' ? activeTool : '';
   const cameraZoomPercent = useGameStore((s) => s.cameraZoomPercent);
   const storageEstimate = useGameStore((s) => s.storageEstimate);
 
@@ -316,6 +318,22 @@ export const TopToolbar: React.FC = () => {
                 <option key={level} value={level}>Água {WATER_STYLE[level].level} · {WATER_STYLE[level].name}</option>
               ))}
               <option value="water_fall">Registrar queda</option>
+            </select>
+          </label>
+          <label className={`${styles.waterTool} ${styles.pitTool} ${pitTool ? styles.toolBtnActive : ''}`}>
+            <CircleArrowDown size={14} aria-hidden="true" />
+            <select
+              aria-label="Buraco: terreno ou queda"
+              title="Pintar um buraco ou registrar a queda de uma unidade"
+              value={pitTool}
+              onChange={(e) => {
+                const choice = e.target.value;
+                setActiveTool(choice === 'terrain_pit' || choice === 'pit_fall' ? choice : 'select');
+              }}
+            >
+              <option value="">Buraco</option>
+              <option value="terrain_pit">Pintar buraco</option>
+              <option value="pit_fall">Registrar queda</option>
             </select>
           </label>
           <button

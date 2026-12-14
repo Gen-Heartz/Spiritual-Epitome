@@ -1,6 +1,6 @@
 import type { ReachableCell, WaterTerrain } from '../../types';
 import { cellKey } from '../../engine/geometry';
-import { WATER_STYLE } from '../../engine/terrain';
+import { PIT_STYLE, WATER_STYLE } from '../../engine/terrain';
 
 export function drawWaterTile(
   ctx: CanvasRenderingContext2D,
@@ -34,17 +34,53 @@ export function drawWaterTile(
     ctx.setLineDash(fallTarget ? [] : [3, 4]);
     ctx.strokeRect(x + 3, y + 3, size - 6, size - 6);
   }
-  if (linked) {
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = '#e0daff';
-    ctx.beginPath();
-    ctx.moveTo(x + size - 18, y + 10);
-    ctx.lineTo(x + size - 7, y + 10);
-    ctx.lineTo(x + size - 12.5, y + 17);
-    ctx.closePath();
-    ctx.fill();
-  }
+  if (linked) drawFallLinkGlyph(ctx, x, y, size);
   ctx.restore();
+}
+
+export function drawPitTile(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  linked: boolean,
+  fallTarget: boolean
+) {
+  const { fill, line, core } = PIT_STYLE;
+  ctx.save();
+  ctx.fillStyle = fill;
+  ctx.fillRect(x, y, size, size);
+
+  // Borda de terra vista de cima, com o fundo escurecido no centro.
+  const cx = x + size / 2;
+  const cy = y + size / 2;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, size * 0.35, size * 0.29, 0, 0, Math.PI * 2);
+  ctx.fillStyle = core;
+  ctx.fill();
+  ctx.strokeStyle = line;
+  ctx.globalAlpha = fallTarget ? 1 : 0.73;
+  ctx.lineWidth = fallTarget ? 2.8 : 1.7;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, size * 0.24, size * 0.18, 0, 0, Math.PI * 2);
+  ctx.globalAlpha = 0.4;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  if (linked) drawFallLinkGlyph(ctx, x, y, size);
+  ctx.restore();
+}
+
+function drawFallLinkGlyph(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#e0daff';
+  ctx.beginPath();
+  ctx.moveTo(x + size - 18, y + 10);
+  ctx.lineTo(x + size - 7, y + 10);
+  ctx.lineTo(x + size - 12.5, y + 17);
+  ctx.closePath();
+  ctx.fill();
 }
 
 /** Marcadores dimensionados em pixels de tela, inclusive no zoom mínimo. */

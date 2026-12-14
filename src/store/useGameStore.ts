@@ -10,6 +10,7 @@ import {
   Character,
   CombatMode,
   Direction,
+  FallTerrain,
   FogMode,
   FogRangeMode,
   ImpactZone,
@@ -31,10 +32,10 @@ import {
   getDirectionalAnchorCell,
   getTerrainAt,
   GridPoint,
-  isInDeepWater,
+  fallTerrainUnder,
   isWithinBoard,
 } from '../engine/geometry';
-import { blocksMovement } from '../engine/terrain';
+import { blocksMovement, isFallTerrain } from '../engine/terrain';
 import { rotateOffset, projectAttackOnBoard } from '../engine/rotation';
 import { detectAttackImpacts } from '../engine/combat';
 import { executeCommand, redoCommand, undoCommand } from '../engine/history';
@@ -62,7 +63,6 @@ import {
 import { converterMonstroParaTabuleiro } from '../bestiary/bestiaryEngine';
 import { createDefaultBestiaryCatalog } from '../data/bestiaryPresets';
 import {
-  DeepWaterLink,
   GameMap,
   MapCatalog,
   MapFolder,
@@ -74,7 +74,9 @@ import {
   criarMapaEmBranco,
   criarPasta,
   escadaSobUnidade,
-  filterDeepWaterLinks,
+  FALL_LINK_FIELDS,
+  fallLinkAt,
+  filterMapFallLinks,
   gerarStairId,
   mapasDoConjunto,
   normalizarCatalogoMapas,
@@ -140,8 +142,19 @@ function stripRotationActions(state: AppState): AppState {
 }
 
 export function normalizeAppState(state: AppState): AppState {
+  // Partidas anteriores não marcavam os tokens do Bestiário. Reconhece as
+  // invocações e os kits naturais das cópias de povoamento ao restaurá-las.
+  const characters = Object.fromEntries(Object.entries(state.characters).map(([id, ch]) => {
+    const legacyMonster = ch.isMonster === undefined && !ch.fichaId && !ch.epitomeSummary && (
+      id.startsWith('char_mon_') || id === 'char_dragon' || ch.weaponIds?.some((weaponId) =>
+        weaponId.startsWith('wp_mon_') || (weaponId.startsWith('wp_ep_map_') && state.weapons?.[weaponId]?.category === 'Criatura')
+      )
+    );
+    return [id, legacyMonster ? { ...ch, isMonster: true } : ch];
+  }));
   const withFog: AppState = {
     ...state,
+    characters,
     ...(state.mapPopulation && { mapPopulation: normalizarPovoamento(state.mapPopulation) }),
     settings: {
       ...state.settings,
@@ -370,7 +383,7 @@ export interface GameStore {
     opts?: {
       characterId?: string | null;
       arrivalStairId?: string | null;
-      viaWaterFall?: boolean;
+      viaFall?: FallTerrain;
       arrivalPosition?: GridPoint | null;
       silent?: boolean;
     }
@@ -449,8 +462,8 @@ export interface GameStore {
   upsertCharacter: (char: Character) => void;
   duplicateCharacter: (characterId: string) => void;
   deleteCharacter: (characterId: string) => void;
-  placeCharacter: (characterId: string, pos: GridPoint, cause?: 'water_fall' | 'spawn') => boolean;
-  fallIntoWater: (characterId: string, pos: GridPoint) => boolean;
+  placeCharacter: (characterId: string, pos: GridPoint, cause?: 'fall' | 'spawn') => boolean;
+  fallIntoTerrain: (characterId: string, pos: GridPoint, terrain: FallTerrain) => boolean;
   autoPlaceCharacter: (characterId: string, spawnId?: string | null) => boolean;
   removeCharacterFromBoard: (characterId: string) => void;
   moveCharacter: (characterId: string, to: GridPoint) => boolean;
@@ -865,7 +878,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       const existente = prevCatalog.maps[mapa.id];
       const normalizado: GameMap = {
         ...mapa,
-        deepWaterLinks: filterDeepWaterLinks(mapa.deepWaterLinks, mapa.terrain, mapa.id),
+        ...filterMapFallLinks(mapa, mapa.terrain, mapa.id),
         ...normalizeMapSpawns(mapa.spawnPoints, mapa.defaultSpawnId, mapa.largura, mapa.altura),
         residents: normalizarResidentes(mapa.residents),
         criadoEm: existente ? existente.criadoEm : mapa.criadoEm || Date.now(),
@@ -947,8 +960,9 @@ export const useGameStore = create<GameStore>((set, get) => {
       // Limpa ligações de escadas e de quedas que apontavam para o mapa removido.
       for (const [id, mapa] of Object.entries(maps)) {
         const links = Object.entries(mapa.deepWaterLinks ?? {});
+        const pits = Object.entries(mapa.pitLinks ?? {});
         if (!mapa.stairs.some((st) => st.targetMapId === mapId) &&
-            !links.some(([, link]) => link.targetMapId === mapId)) continue;
+            ![...links, ...pits].some(([, link]) => link.targetMapId === mapId)) continue;
         maps[id] = {
           ...mapa,
           stairs: mapa.stairs.map((st) =>
@@ -957,6 +971,7 @@ export const useGameStore = create<GameStore>((set, get) => {
               : st
           ),
           deepWaterLinks: Object.fromEntries(links.filter(([, link]) => link.targetMapId !== mapId)),
+          pitLinks: Object.fromEntries(pits.filter(([, link]) => link.targetMapId !== mapId)),
         };
       }
 
@@ -1011,6 +1026,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         nome: `${origem.nome} (Cópia)`,
         terrain: { ...origem.terrain },
         deepWaterLinks: {},
+        pitLinks: {},
         spawnPoints: origem.spawnPoints?.map((point) => ({ ...point })),
         residents: origem.residents?.map((entry) => ({ ...entry })),
         fog: { ...origem.fog },
@@ -1260,7 +1276,7 @@ export const useGameStore = create<GameStore>((set, get) => {
           largura: prev.board.width,
           altura: prev.board.height,
           terrain: { ...prev.board.terrain },
-          deepWaterLinks: filterDeepWaterLinks(atual.deepWaterLinks, prev.board.terrain, atual.id),
+          ...filterMapFallLinks(atual, prev.board.terrain, atual.id),
           ...normalizeMapSpawns(atual.spawnPoints, atual.defaultSpawnId, prev.board.width, prev.board.height),
           placements,
           atualizadoEm: Date.now(),
@@ -1292,7 +1308,7 @@ export const useGameStore = create<GameStore>((set, get) => {
             ch.width,
             ch.height,
             cid,
-            { allowDeepWater: true }
+            { allowFallTerrain: true }
           );
           if (!livre) pos = null;
         }
@@ -1308,18 +1324,18 @@ export const useGameStore = create<GameStore>((set, get) => {
       }, destino);
       const novosPersonagens = povoado.state.characters;
 
-      // 4) A queda tem sua própria chegada e não aciona escadas no destino.
+      // 4) A queda (água ou buraco) tem sua própria chegada e não aciona escadas.
       let personagemChegou: Character | null = null;
       let chegadaProxima: GridPoint | null = null;
       if (opts.characterId) {
         const ch = novosPersonagens[opts.characterId];
         if (ch) {
-          const alvo = opts.viaWaterFall
+          const alvo = opts.viaFall
             ? opts.arrivalPosition ?? spawnPointDoMapa(destino)
             : resolverChegada(destino, origemId, opts.arrivalStairId);
           const pos = primeiraCelulaLivre(novoBoard, novosPersonagens, ch, alvo ?? { x: 0, y: 0 });
-          if (opts.viaWaterFall && alvo && pos && (pos.x !== alvo.x || pos.y !== alvo.y)) chegadaProxima = pos;
-          if (!pos && opts.viaWaterFall) {
+          if (opts.viaFall && alvo && pos && (pos.x !== alvo.x || pos.y !== alvo.y)) chegadaProxima = pos;
+          if (!pos && opts.viaFall) {
             get().showToast(`Não há espaço livre para ${ch.name} em "${destino.nome}".`);
             return false;
           }
@@ -1374,8 +1390,8 @@ export const useGameStore = create<GameStore>((set, get) => {
       if (!opts.silent) {
         const unidade = opts.characterId ? prev.characters[opts.characterId]?.name : null;
         const mensagem = unidade
-          ? opts.viaWaterFall
-            ? `${unidade} caiu em "${destino.nome}".${chegadaProxima ? ` Ponto indisponível: chegada próxima em (${chegadaProxima.x}, ${chegadaProxima.y}).` : ''}`
+          ? opts.viaFall
+            ? `${unidade}${opts.viaFall === 'pit' ? ' caiu pelo buraco e chegou a' : ' caiu em'} "${destino.nome}".${chegadaProxima ? ` Ponto indisponível: chegada próxima em (${chegadaProxima.x}, ${chegadaProxima.y}).` : ''}`
             : `${unidade} passou para "${destino.nome}".`
           : `Andar ativo: "${destino.nome}".`;
         const aviso = avisoDePovoamento(povoado.report);
@@ -1405,7 +1421,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         largura: prev.board.width,
         altura: prev.board.height,
         terrain: { ...prev.board.terrain },
-        deepWaterLinks: filterDeepWaterLinks(atual.deepWaterLinks, prev.board.terrain, atual.id),
+        ...filterMapFallLinks(atual, prev.board.terrain, atual.id),
         ...normalizeMapSpawns(atual.spawnPoints, atual.defaultSpawnId, prev.board.width, prev.board.height),
         placements,
         atualizadoEm: Date.now(),
@@ -2083,8 +2099,8 @@ export const useGameStore = create<GameStore>((set, get) => {
 
     applyTerrainChanges: (changes) => {
       const { appState: prev, activeMapId, mapCatalog } = get();
-      const links = activeMapId ? mapCatalog.maps[activeMapId]?.deepWaterLinks : undefined;
-      const removedLinks: Record<string, DeepWaterLink> = {};
+      const mapa = activeMapId ? mapCatalog.maps[activeMapId] : undefined;
+      const removedLinks: Pick<GameMap, 'deepWaterLinks' | 'pitLinks'> = {};
       const inverseChanges: Record<string, TerrainType> = {};
       let diffCount = 0;
 
@@ -2111,7 +2127,10 @@ export const useGameStore = create<GameStore>((set, get) => {
           if (occupied) continue;
         }
         inverseChanges[k] = currentType;
-        if (currentType === 'water_3' && links?.[k]) removedLinks[k] = links[k];
+        if (isFallTerrain(currentType)) {
+          const link = fallLinkAt(mapa, k, currentType);
+          if (link) (removedLinks[FALL_LINK_FIELDS[currentType]] ??= {})[k] = link;
+        }
         diffCount++;
       }
 
@@ -2132,7 +2151,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         data: { changes: forwardFiltered },
         inverse: {
           changes: inverseChanges,
-          ...(Object.keys(removedLinks).length > 0 && { deepWaterLinks: removedLinks, mapId: activeMapId }),
+          ...(Object.keys(removedLinks).length > 0 && { ...removedLinks, mapId: activeMapId }),
         },
       };
 
@@ -2146,8 +2165,8 @@ export const useGameStore = create<GameStore>((set, get) => {
       const prev = get().appState;
       let finalPos = char.position;
       const previous = prev.characters[char.id];
-      const keepDeepWaterPosition = !!finalPos && previous?.position?.x === finalPos.x &&
-        previous.position.y === finalPos.y && isInDeepWater(prev.board, previous);
+      const keepFallPosition = !!finalPos && previous?.position?.x === finalPos.x &&
+        previous.position.y === finalPos.y && !!fallTerrainUnder(prev.board, previous);
       if (
         finalPos &&
         !canPlaceCharacter(
@@ -2157,7 +2176,7 @@ export const useGameStore = create<GameStore>((set, get) => {
           char.width,
           char.height,
           char.id,
-          { allowDeepWater: keepDeepWaterPosition }
+          { allowFallTerrain: keepFallPosition || undefined }
         )
       ) {
         finalPos = null;
@@ -2275,8 +2294,9 @@ export const useGameStore = create<GameStore>((set, get) => {
       const prev = get().appState;
       const ch = prev.characters[characterId];
       if (!ch) return false;
-      const waterFall = cause === 'water_fall';
-      if (waterFall && (!ch.position || getTerrainAt(prev.board, pos.x, pos.y) !== 'water_3')) return false;
+      const terrain = cause === 'fall' ? getTerrainAt(prev.board, pos.x, pos.y) : null;
+      const fall = isFallTerrain(terrain) ? terrain : undefined;
+      if (cause === 'fall' && (!ch.position || !fall)) return false;
       if (
         !canPlaceCharacter(
           prev.board,
@@ -2285,7 +2305,7 @@ export const useGameStore = create<GameStore>((set, get) => {
           ch.width,
           ch.height,
           characterId,
-          { allowDeepWater: waterFall }
+          { allowFallTerrain: fall }
         )
       ) {
         return false;
@@ -2295,7 +2315,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         id: uid('act'),
         type: ch.position ? 'MOVE' : 'PLACE_CHARACTER',
         timestamp: Date.now(),
-        description: waterFall ? `${ch.name} caiu em água profunda (${pos.x},${pos.y})` : ch.position
+        description: fall ? `${ch.name} caiu ${fall === 'pit' ? 'em um buraco' : 'em água profunda'} (${pos.x},${pos.y})` : ch.position
           ? `${ch.name} movido de (${ch.position.x},${ch.position.y}) para (${pos.x},${pos.y})`
           : `${ch.name} posicionado em (${pos.x},${pos.y})`,
         data: { characterId, position: { x: pos.x, y: pos.y } },
@@ -2369,27 +2389,28 @@ export const useGameStore = create<GameStore>((set, get) => {
       return true;
     },
 
-    fallIntoWater: (characterId, pos) => {
+    fallIntoTerrain: (characterId, pos, terrain) => {
       const { appState: { board, characters }, activeMapId, mapCatalog, showToast } = get();
       const unit = characters[characterId];
-      if (!unit?.position) {
+      if (!unit?.position || (unit.mapId && unit.mapId !== board.id)) {
         showToast('Selecione uma unidade no tabuleiro para registrar a queda.');
         return false;
       }
-      if (!isWithinBoard(board, pos.x, pos.y) || getTerrainAt(board, pos.x, pos.y) !== 'water_3') {
-        showToast('A queda só pode ser registrada em Água 3 (profunda).');
+      if (!isWithinBoard(board, pos.x, pos.y) || getTerrainAt(board, pos.x, pos.y) !== terrain) {
+        showToast(terrain === 'pit' ? 'Escolha uma casa de Buraco.' : 'A queda só pode ser registrada em Água 3 (profunda).');
         return false;
       }
 
-      const link = activeMapId ? mapCatalog.maps[activeMapId]?.deepWaterLinks?.[cellKey(pos.x, pos.y)] : null;
+      const mapa = activeMapId ? mapCatalog.maps[activeMapId] : null;
+      const link = fallLinkAt(mapa, cellKey(pos.x, pos.y), terrain);
       if (link && link.targetMapId !== activeMapId) {
-        return get().switchMap(link.targetMapId, { characterId, viaWaterFall: true, arrivalPosition: link.arrival });
+        return get().switchMap(link.targetMapId, { characterId, viaFall: terrain, arrivalPosition: link.arrival });
       }
-      if (!get().placeCharacter(characterId, pos, 'water_fall')) {
+      if (!get().placeCharacter(characterId, pos, 'fall')) {
         showToast('Não há espaço para essa unidade na casa da queda.');
         return false;
       }
-      showToast(`${unit.name} caiu em água profunda. Para sair, gasta todo o movimento em uma única casa adjacente.`);
+      showToast(`${unit.name} caiu ${terrain === 'pit' ? 'em um buraco' : 'em água profunda'}. Para sair, gasta todo o movimento em uma única casa adjacente.`);
       return true;
     },
 
@@ -3301,7 +3322,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       const next = undoCommand(prev);
       const currentMap = activeMapId ? mapCatalog.maps[activeMapId] : null;
       const restoreLinks = last.type === 'TERRAIN_BATCH' && currentMap && last.inverse?.mapId === currentMap.id
-        ? filterDeepWaterLinks(last.inverse.deepWaterLinks, next.board.terrain, currentMap.id)
+        ? filterMapFallLinks(last.inverse, next.board.terrain, currentMap.id)
         : null;
       const catalog = restoreLinks && currentMap ? {
         ...mapCatalog,
@@ -3311,7 +3332,11 @@ export const useGameStore = create<GameStore>((set, get) => {
             ...currentMap,
             deepWaterLinks: {
               ...currentMap.deepWaterLinks,
-              ...Object.fromEntries(Object.entries(restoreLinks).filter(([, link]) => mapCatalog.maps[link.targetMapId])),
+              ...Object.fromEntries(Object.entries(restoreLinks.deepWaterLinks).filter(([, link]) => mapCatalog.maps[link.targetMapId])),
+            },
+            pitLinks: {
+              ...currentMap.pitLinks,
+              ...Object.fromEntries(Object.entries(restoreLinks.pitLinks).filter(([, link]) => mapCatalog.maps[link.targetMapId])),
             },
           },
         },

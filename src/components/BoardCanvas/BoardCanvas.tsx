@@ -11,7 +11,7 @@ import {
   getVisualCenter,
   GridPoint,
   gridDistance,
-  isInDeepWater,
+  fallTerrainUnder,
   isWithinBoard,
   minDistanceFromCharacterToPoint,
   vectorToDirection,
@@ -24,7 +24,10 @@ import { projectAttackOnBoard } from '../../engine/rotation';
 import {
   alcanceVisaoDaUnidade,
   calcularVisaoDaUnidade,
+  FOG_UNSEEN_COLOR,
+  fonteDeVisaoDoMapa,
   nevoaAtiva,
+  unidadeRevelaMapa,
   type VisionResult,
 } from '../../engine/vision';
 import {
@@ -33,8 +36,8 @@ import {
 } from '../../utils/imageProcessor';
 import { Direction, ImpactZone, TerrainType } from '../../types';
 import { MapStair } from '../../maps/mapTypes';
-import { escadaSobUnidade, simboloDirecao } from '../../maps/mapEngine';
-import { drawMovementCosts, drawWaterTile } from './terrainRendering';
+import { escadaSobUnidade, fallLinkAt, simboloDirecao } from '../../maps/mapEngine';
+import { drawMovementCosts, drawPitTile, drawWaterTile } from './terrainRendering';
 import styles from './BoardCanvas.module.css';
 
 const CELL_SIZE = 56;
@@ -89,7 +92,7 @@ export const BoardCanvas: React.FC = () => {
 
   const setSelectedCharacter = useGameStore((s) => s.setSelectedCharacter);
   const setActiveTool = useGameStore((s) => s.setActiveTool);
-  const fallIntoWater = useGameStore((s) => s.fallIntoWater);
+  const fallIntoTerrain = useGameStore((s) => s.fallIntoTerrain);
   const showToast = useGameStore((s) => s.showToast);
   const enterMovementMode = useGameStore((s) => s.enterMovementMode);
   const cancelActiveModes = useGameStore((s) => s.cancelActiveModes);
@@ -106,7 +109,7 @@ export const BoardCanvas: React.FC = () => {
   const setCameraZoomPercent = useGameStore((s) => s.setCameraZoomPercent);
 
   const paintTerrain = terrainForTool(activeTool);
-  const falling = activeTool === 'water_fall';
+  const falling = activeTool === 'water_fall' ? 'water_3' : activeTool === 'pit_fall' ? 'pit' : null;
 
   const cameraRef = useRef<Camera>({ offsetX: 80, offsetY: 60, zoom: 1 });
   const frameRef = useRef<number | null>(null);
@@ -267,19 +270,12 @@ export const BoardCanvas: React.FC = () => {
     Math.min(1, appState.settings.fogIntensity ?? 1)
   );
 
-  const visionReference = useMemo(() => {
-    const selected = selectedCharacterId
-      ? appState.characters[selectedCharacterId]
-      : undefined;
-    if (selected?.position) return selected;
-    // Sem unidade selecionada posicionada: usa a primeira unidade no tabuleiro
-    return (
-      Object.values(appState.characters).find((c) => c.position) ?? null
-    );
-  }, [selectedCharacterId, appState.characters]);
+  const visionReference = useMemo(() => fogEnabled
+    ? fonteDeVisaoDoMapa(appState.board, appState.characters, selectedCharacterId)
+    : null, [fogEnabled, selectedCharacterId, appState.board, appState.characters]);
 
   const vision = useMemo(() => {
-    if (!fogEnabled || !visionReference) return null;
+    if (!fogEnabled) return null;
     const range = alcanceVisaoDaUnidade(
       visionReference,
       fogRangeMode,
@@ -417,7 +413,7 @@ export const BoardCanvas: React.FC = () => {
     let frameVision = vision;
     if (walk && walkFrame && fogEnabled) {
       const walker = characters[walk.characterId];
-      if (walker) {
+      if (unidadeRevelaMapa(board, walker)) {
         const cell = walkFrame.visionCell;
         const range = alcanceVisaoDaUnidade(walker, fogRangeMode, fogGlobalRange);
         // Não recalcula linha de visão a cada frame: só ao mudar de casa ou alcance.
@@ -544,9 +540,10 @@ export const BoardCanvas: React.FC = () => {
       } else if (isWaterTerrain(type)) {
         drawWaterTile(
           ctx, px, py, CELL_SIZE, type,
-          type === 'water_3' && !!mapaAtivo?.deepWaterLinks?.[k],
-          type === 'water_3' && falling
+          !!fallLinkAt(mapaAtivo, k, type), type === falling
         );
+      } else if (type === 'pit') {
+        drawPitTile(ctx, px, py, CELL_SIZE, !!fallLinkAt(mapaAtivo, k, type), falling === 'pit');
       }
     }
 
@@ -1230,7 +1227,15 @@ export const BoardCanvas: React.FC = () => {
     // Puramente visual: escurece os quadrados fora do alcance de visão da
     // unidade de referência. Não altera dados, posições nem interações.
     // =========================================================================
-    if (fogEnabled && frameVision) {
+    if (frameVision && frameVision.visible.size === 0) {
+      // Sem NPC/ficha no grid, nem o terreno nem as unidades devem aparecer
+      // por baixo da névoa, mesmo com a intensidade reduzida.
+      ctx.save();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = FOG_UNSEEN_COLOR;
+      ctx.fillRect(0, 0, boardPixelW, boardPixelH);
+      ctx.restore();
+    } else if (frameVision) {
       const { visible, edge } = frameVision;
       const escuridao = `rgba(4, 6, 10, ${fogIntensity})`;
       const orla = `rgba(4, 6, 10, ${Math.max(0, fogIntensity - 0.28)})`;
@@ -1386,6 +1391,7 @@ export const BoardCanvas: React.FC = () => {
     projectedAttack,
     activeMapStairs,
     mapaAtivo?.deepWaterLinks,
+    mapaAtivo?.pitLinks,
     requestRedraw,
   ]);
 
@@ -1525,13 +1531,14 @@ export const BoardCanvas: React.FC = () => {
       if (!isWithinBoard(appState.board, gx, gy)) return;
       const clicked = getCharacterAtCell(appState.characters, gx, gy);
       const selected = selectedCharacterId ? appState.characters[selectedCharacterId] : null;
-      const deep = getTerrainAt(appState.board, gx, gy) === 'water_3';
-      if (clicked && (!deep || !selected?.position)) {
+      const isTarget = getTerrainAt(appState.board, gx, gy) === falling;
+      if (clicked && (!isTarget || !selected?.position)) {
         setSelectedCharacter(clicked.id);
-      } else if (selected?.position && deep) {
-        if (fallIntoWater(selected.id, { x: gx, y: gy })) setActiveTool('select');
+      } else if (selected?.position && isTarget) {
+        if (fallIntoTerrain(selected.id, { x: gx, y: gy }, falling)) setActiveTool('select');
       } else {
-        showToast(selected?.position ? 'Escolha uma casa de Água 3.' : 'Selecione a unidade que caiu.');
+        showToast(!selected?.position ? 'Selecione a unidade que caiu.'
+          : falling === 'pit' ? 'Escolha uma casa de Buraco.' : 'Escolha uma casa de Água 3.');
       }
       return;
     }
@@ -1834,14 +1841,14 @@ export const BoardCanvas: React.FC = () => {
     : null;
 
   const walkingChar = walkingCharacterId ? appState.characters[walkingCharacterId] : null;
-  const escapingWater = movingChar && isInDeepWater(appState.board, movingChar);
+  const escapingFall = movingChar ? fallTerrainUnder(appState.board, movingChar) : null;
   const fallUnit = selectedCharacterId ? appState.characters[selectedCharacterId] : null;
   const hoveredKey = hoveredCell ? cellKey(hoveredCell.x, hoveredCell.y) : null;
   const hoveredVisible = hoveredKey && (!fogEnabled || vision?.visible.has(hoveredKey));
   const hoveredCost = hoveredVisible ? reachableMap?.get(hoveredKey)?.cost : undefined;
-  const hoveredWaterLink = hoveredVisible && hoveredTerrain === 'water_3' ? mapaAtivo?.deepWaterLinks?.[hoveredKey] : null;
+  const hoveredFallLink = hoveredVisible && hoveredTerrain ? fallLinkAt(mapaAtivo, hoveredKey, hoveredTerrain) : null;
   const movementBannerChar = walkingChar ?? movingChar;
-  const fogReference = walkingChar ?? visionReference;
+  const fogReference = unidadeRevelaMapa(appState.board, walkingChar) ? walkingChar : visionReference;
   const fogRange = alcanceVisaoDaUnidade(fogReference, fogRangeMode, fogGlobalRange);
 
   const lastAttack = appState.lastAttack ?? null;
@@ -1883,16 +1890,18 @@ export const BoardCanvas: React.FC = () => {
         <div className={`${styles.modeBanner} ${walkingChar ? styles.walkBanner : ''}`}>
           <span className={`${styles.modeDot} ${styles.modeMoveDot}`} aria-hidden="true" />
           <span className={styles.modeText}>
-            <strong>{walkingChar ? 'Em movimento:' : escapingWater ? 'Saída da água:' : 'Modo de Movimento:'}</strong>{' '}
+            <strong>{walkingChar ? 'Em movimento:' : escapingFall === 'pit' ? 'Saída do buraco:' : escapingFall ? 'Saída da água:' : 'Modo de Movimento:'}</strong>{' '}
             {movementBannerChar.name}{!walkingChar && ` (${movementBannerChar.movement} quad.)`}
           </span>
-          {walkingChar ? fogEnabled && (
+          {walkingChar ? fogEnabled && fogReference && (
             <span className={`${styles.modeHint} ${styles.walkVision}`} title={`Exploração • alcance ${fogRangeMode}`}>
               <Moon size={13} aria-label="Exploração" /> {fogRange} quad.
             </span>
           ) : (
             <span className={styles.modeHint}>
-              {escapingWater ? 'Uma casa adjacente • gasta todo o movimento' : 'Os números indicam o custo até cada casa'}
+              {fogEnabled && !fogReference ? 'Névoa total · sem NPC ou ficha no grid'
+                : escapingFall ? 'Uma casa adjacente • gasta todo o movimento'
+                : 'Os números indicam o custo até cada casa'}
             </span>
           )}
           <button
@@ -1942,10 +1951,10 @@ export const BoardCanvas: React.FC = () => {
             {activeTool === 'terrain_difficult' &&
               'Pintando Terreno Difícil (custo 2 de movimento)'}
             {paintTerrain === 'normal' && 'Borracha de Terreno (restaura terreno normal)'}
-            {paintTerrain && isWaterTerrain(paintTerrain) && `Pintando ${terrainDescription(paintTerrain)}`}
+            {paintTerrain && (isWaterTerrain(paintTerrain) || paintTerrain === 'pit') && `Pintando ${terrainDescription(paintTerrain)}`}
             {falling && (fallUnit?.position
-              ? `Queda de ${fallUnit.name} · clique em uma casa de Água 3`
-              : 'Queda na água · selecione uma unidade primeiro')}
+              ? `Queda de ${fallUnit.name} · clique ${falling === 'pit' ? 'em um buraco' : 'em uma casa de Água 3'}`
+              : `${falling === 'pit' ? 'Queda no buraco' : 'Queda na água'} · selecione uma unidade primeiro`)}
             {activeTool === 'los_ruler' &&
               'Régua Tática & Linha de Visão (clique e arraste entre dois quadrados)'}
           </span>
@@ -2029,8 +2038,8 @@ export const BoardCanvas: React.FC = () => {
         )}
       </div>
 
-      {/* Indicador do modo de visão (apenas em Exploração) */}
-      {fogEnabled && !walkingChar && (
+      {/* Indicador de visão em repouso, sem sobrepor o banner da ferramenta. */}
+      {fogEnabled && !hasTopBanner && (
         <div className={styles.fogHud}>
           <span
             className={styles.fogHudIcon}
@@ -2040,8 +2049,9 @@ export const BoardCanvas: React.FC = () => {
             <Moon size={13} />
           </span>
           <span>
-            Exploração • {fogReference?.name ?? 'sem unidade'} • {fogRange} quad.
-            {fogRangeMode === 'individual' ? ' (individual)' : ' (global)'}
+            {fogReference
+              ? `Exploração • ${fogReference.name} • ${fogRange} quad. (${fogRangeMode === 'individual' ? 'individual' : 'global'})`
+              : 'Exploração • névoa total (sem NPC ou ficha no grid)'}
           </span>
         </div>
       )}
@@ -2114,9 +2124,9 @@ export const BoardCanvas: React.FC = () => {
             </span>
             <span>•</span>
             <span>
-              {hoveredTerrain ? terrainDescription(hoveredTerrain) : ''}
-              {hoveredWaterLink && ` → ${mapCatalog.maps[hoveredWaterLink.targetMapId]?.nome ?? 'Mapa indisponível'}${
-                hoveredWaterLink.arrival ? ` (${hoveredWaterLink.arrival.x}, ${hoveredWaterLink.arrival.y})` : ''
+              {hoveredVisible && hoveredTerrain ? terrainDescription(hoveredTerrain) : 'Sob a névoa'}
+              {hoveredFallLink && ` → ${mapCatalog.maps[hoveredFallLink.targetMapId]?.nome ?? 'Mapa indisponível'}${
+                hoveredFallLink.arrival ? ` (${hoveredFallLink.arrival.x}, ${hoveredFallLink.arrival.y})` : ''
               }`}
               {hoveredCost !== undefined && ` • Custo da rota: ${hoveredCost}`}
             </span>

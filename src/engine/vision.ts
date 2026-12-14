@@ -1,5 +1,5 @@
 import { Board, Character, DiagonalRule, FogRangeMode } from '../types';
-import { cellKey, getOccupiedCells, getTerrainAt, GridPoint } from './geometry';
+import { cellKey, getOccupiedCells, getTerrainAt, GridPoint, isAreaWithinBoard } from './geometry';
 
 /**
  * Sistema de Névoa de Visão (Exploração).
@@ -12,6 +12,7 @@ import { cellKey, getOccupiedCells, getTerrainAt, GridPoint } from './geometry';
 export const FOG_DEFAULT_RANGE = 8;
 export const FOG_MIN_RANGE = 1;
 export const FOG_MAX_RANGE = 40;
+export const FOG_UNSEEN_COLOR = '#04060a';
 
 /** Distância em quadrados entre duas células, respeitando a regra diagonal. */
 export function distanciaGrid(
@@ -118,18 +119,31 @@ export function alcanceVisaoDaUnidade(
   return Math.max(FOG_MIN_RANGE, Math.min(FOG_MAX_RANGE, Math.round(globalRange)));
 }
 
+/** Apenas unidades já posicionadas neste mapa podem revelar a névoa. */
+export function unidadeRevelaMapa(board: Board, unidade: Character | null | undefined): unidade is Character {
+  return !!unidade?.position && !unidade.isMonster &&
+    (!unidade.mapId || unidade.mapId === board.id) &&
+    isAreaWithinBoard(board, unidade.position, unidade.width, unidade.height);
+}
+
+export function fonteDeVisaoDoMapa(board: Board, unidades: Record<string, Character>, selectedId?: string | null): Character | null {
+  const selected = selectedId ? unidades[selectedId] : null;
+  if (unidadeRevelaMapa(board, selected)) return selected;
+  return Object.values(unidades).find((unidade) => unidadeRevelaMapa(board, unidade)) ?? null;
+}
+
 /**
- * Calcula a área visível a partir de uma unidade.
+ * Calcula a área visível a partir de uma unidade. Sem fonte, nenhuma casa é visível.
  * Unidades maiores que 1×1 projetam visão a partir de todos os seus quadrados.
  */
 export function calcularVisaoDaUnidade(
   board: Board,
-  unidade: Character,
+  unidade: Pick<Character, 'position' | 'width' | 'height'> | null,
   range: number,
   diagonalRule: DiagonalRule = 'chebyshev'
 ): VisionResult {
   const visible = new Set<string>();
-  const sourceCells: GridPoint[] = unidade.position
+  const sourceCells: GridPoint[] = unidade?.position
     ? getOccupiedCells(unidade.position, unidade.width, unidade.height)
     : [];
 

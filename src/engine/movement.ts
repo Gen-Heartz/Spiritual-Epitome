@@ -10,7 +10,7 @@ import {
   getOccupiedCells,
   getTerrainAt,
   GridPoint,
-  isInDeepWater,
+  fallTerrainUnder,
 } from './geometry';
 import { blocksMovement, TERRAIN_EXTRA } from './terrain';
 
@@ -83,9 +83,9 @@ function searchMovement(
   if (!character.position || maxMove <= 0) return result;
 
   const start = character.position;
-  // Uma queda sem ligação deixa a unidade na água profunda. A saída tática
+  // Uma queda sem ligação deixa a unidade na casa da queda. A saída tática
   // é apenas para uma casa adjacente legal e consome todo o deslocamento.
-  const escapingDeepWater = !destination && isInDeepWater(board, character);
+  const escapingFallTerrain = !destination && fallTerrainUnder(board, character);
   if (destination && start.x === destination.x && start.y === destination.y) return result;
   // Busca com um alvo conhecido: A* com um limite inferior do custo (cada passo
   // custa ao menos 1). Sem alvo a heurística vale 0: é a busca original por alcance.
@@ -190,7 +190,7 @@ function searchMovement(
       const terrainExtra = getFootprintTerrainPenalty(nx, ny);
       const cost = current.cost + baseStepCost + terrainExtra;
       if (cost > maxMove) continue;
-      const nextCost = escapingDeepWater ? maxMove : cost;
+      const nextCost = escapingFallTerrain ? maxMove : cost;
 
       const parity = diagonalRule === 'alternating' ? nextDiagCount % 2 : 0;
       const stateKey = `${nx},${ny},${parity}`;
@@ -214,7 +214,7 @@ function searchMovement(
         }
       }
 
-      if (escapingDeepWater) continue;
+      if (escapingFallTerrain) continue;
       queue.push({
         x: nx,
         y: ny,

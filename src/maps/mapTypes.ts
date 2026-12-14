@@ -41,7 +41,7 @@ export interface MapSpawnPoint extends GridPoint {
   label: string;
 }
 
-export interface DeepWaterLink {
+export interface FallLink {
   targetMapId: string;
   /** Casa de chegada escolhida no mapa de destino; null = automática. */
   arrival: GridPoint | null;
@@ -66,7 +66,9 @@ export interface GameMap {
   terrain: Record<string, TerrainType>;
   stairs: MapStair[];
   /** Mapa de destino por célula de água profunda (chave "x,y"). */
-  deepWaterLinks?: Record<string, DeepWaterLink>;
+  deepWaterLinks?: Record<string, FallLink>;
+  /** Mapa de destino por célula de buraco (chave "x,y"). */
+  pitLinks?: Record<string, FallLink>;
   spawnPoints?: MapSpawnPoint[];
   defaultSpawnId?: string | null;
   residents?: MapResident[];

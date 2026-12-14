@@ -153,7 +153,7 @@ describe('Povoamento do mapa', () => {
 
   it('considera as unidades iniciais ao cair em um mapa ainda não visitado', () => {
     const traveler = prepareFall();
-    expect(store().fallIntoWater(traveler.id, { x: 1, y: 3 })).toBe(true);
+    expect(store().fallIntoTerrain(traveler.id, { x: 1, y: 3 }, 'water_3')).toBe(true);
     expect(copied(monstro.nome)[0].position).toEqual({ x: 2, y: 2 });
     expect(pos(traveler.id)).not.toEqual({ x: 2, y: 2 });
     const state = store().appState;
@@ -168,12 +168,12 @@ describe('Povoamento do mapa', () => {
     }));
     store().upsertMap({ ...hall, largura: 4, altura: 4, residents: slots });
     const before = store().appState;
-    expect(store().fallIntoWater(traveler.id, { x: 1, y: 3 })).toBe(false);
+    expect(store().fallIntoTerrain(traveler.id, { x: 1, y: 3 }, 'water_3')).toBe(false);
     expect(store().activeMapId).toBe('cave');
     expect(store().appState).toBe(before);
     expect(copied(monstro.nome)).toHaveLength(0);
     store().upsertMap({ ...store().mapCatalog.maps.hall, residents: slots.slice(0, -1) });
-    expect(store().fallIntoWater(traveler.id, { x: 1, y: 3 })).toBe(true);
+    expect(store().fallIntoTerrain(traveler.id, { x: 1, y: 3 }, 'water_3')).toBe(true);
     expect(copied(monstro.nome)).toHaveLength(3);
     expect(pos(traveler.id)).toEqual({ x: 2, y: 2 });
   });

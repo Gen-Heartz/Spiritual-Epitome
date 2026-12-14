@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Board, Character, Direction } from '../../types';
+import { createBlankMatchState } from '../../data/presets';
+import { normalizeAppState } from '../../store/useGameStore';
 import {
   alcanceVisaoDaUnidade,
   calcularVisaoDaUnidade,
@@ -7,6 +9,7 @@ import {
   FOG_DEFAULT_RANGE,
   FOG_MAX_RANGE,
   FOG_MIN_RANGE,
+  fonteDeVisaoDoMapa,
   linhaDeVisaoLivre,
   nevoaAtiva,
 } from '../vision';
@@ -152,6 +155,42 @@ describe('Névoa de Visão — motor', () => {
     );
     expect(semPosicao.visible.size).toBe(0);
     expect(semPosicao.edge.size).toBe(0);
+  });
+
+  it('sem fonte de visão não há nenhuma casa visível nem orla', () => {
+    const b = board(12, 9, { '1,1': 'pit' });
+    const empty = calcularVisaoDaUnidade(b, fonteDeVisaoDoMapa(b, {}), 4);
+    expect(empty.visible.size).toBe(0);
+    expect(empty.edge.size).toBe(0);
+    expect(empty.sourceCells).toEqual([]);
+  });
+
+  it('monstros, reserva e outros andares não revelam a névoa, nem quando selecionados', () => {
+    const b = board();
+    const monster = unidade({ id: 'monster', isMonster: true });
+    const reserve = unidade({ id: 'reserve', position: null });
+    const elsewhere = unidade({ id: 'elsewhere', mapId: 'other' });
+    const stranded = unidade({ id: 'outside', position: { x: b.width, y: 0 } });
+    const units = { monster, reserve, elsewhere, outside: stranded };
+    expect(fonteDeVisaoDoMapa(b, units, monster.id)).toBeNull();
+    const npc = unidade({ id: 'npc', position: { x: 1, y: 1 } });
+    const player = unidade({ id: 'player', fichaId: 'ficha', mapId: b.id });
+    expect(fonteDeVisaoDoMapa(b, { ...units, npc, player }, monster.id)).toBe(npc);
+    expect(fonteDeVisaoDoMapa(b, { ...units, npc, player }, player.id)).toBe(player);
+  });
+
+  it('reconhece monstros de invocações e povoamento salvos antes do marcador de visão', () => {
+    const state = createBlankMatchState();
+    const original = unidade({ id: 'char_mon_antigo' });
+    const resident = unidade({ id: 'char_map_fera', weaponIds: ['wp_ep_map_fera'] });
+    const linked = unidade({ id: 'char_map_vigia', fichaId: 'ficha', weaponIds: ['wp_ep_map_fera'] });
+    const weapon = { id: 'wp_ep_map_fera', name: 'Garras', iconId: '', category: 'Criatura', range: 1, baseDamage: 1, attackIds: [] };
+    const reopened = normalizeAppState({
+      ...state, characters: { [original.id]: original, [resident.id]: resident, [linked.id]: linked }, weapons: { [weapon.id]: weapon },
+    });
+    expect(reopened.characters[original.id].isMonster).toBe(true);
+    expect(reopened.characters[resident.id].isMonster).toBe(true);
+    expect(reopened.characters[linked.id].isMonster).toBeUndefined();
   });
 
   it('só considera a névoa ativa no modo de exploração', () => {

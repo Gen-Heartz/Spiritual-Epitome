@@ -108,6 +108,7 @@ export const CharacterModal: React.FC = () => {
     const safeH = Math.max(1, Math.min(10, Math.round(height)));
 
     const character: Character = {
+      ...existing,
       id,
       name: name.trim() || 'Unidade Sem Nome',
       imageId,

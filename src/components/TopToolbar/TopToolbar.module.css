@@ -276,6 +276,10 @@
   color: #91c9dd;
 }
 
+.pitTool {
+  color: #e7ad92;
+}
+
 .waterTool.toolBtnActive {
   border-color: var(--border-strong);
 }

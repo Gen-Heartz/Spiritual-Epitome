@@ -394,6 +394,7 @@ export function createSampleEncounterState(): AppState {
     },
     char_dragon: {
       id: 'char_dragon',
+      isMonster: true,
       name: 'Ignathor, Escama-Rubra',
       imageId: 'preset_dragon',
       hpMax: 240,

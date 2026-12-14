@@ -1,5 +1,5 @@
-import { Board, Character, Direction, TerrainType } from '../types';
-import { blocksMovement } from './terrain';
+import { Board, Character, Direction, FallTerrain, TerrainType } from '../types';
+import { blocksMovement, isFallTerrain } from './terrain';
 
 export interface GridPoint {
   x: number;
@@ -128,15 +128,16 @@ export function getDirectionalAnchorCell(
   return { x: ax, y: ay };
 }
 
-/** Indica se alguma parte de uma criatura está na água de nível 3. */
-export function isInDeepWater(board: Board, unit: Character): boolean {
-  return !!unit.position && getOccupiedCells(unit.position, unit.width, unit.height)
-    .some(({ x, y }) => getTerrainAt(board, x, y) === 'water_3');
+/** Identifica um terreno de queda sob qualquer quadrado ocupado pela unidade. */
+export function fallTerrainUnder(board: Board, unit: Character): FallTerrain | null {
+  if (!unit.position) return null;
+  return getOccupiedCells(unit.position, unit.width, unit.height)
+    .map(({ x, y }) => getTerrainAt(board, x, y)).find(isFallTerrain) ?? null;
 }
 
 /**
  * Valida os limites, o terreno e a ocupação da área. Só uma queda explícita
- * ou a restauração de uma posição guardada pode ocupar água de nível 3.
+ * ou a restauração de uma posição guardada pode ocupar um terreno de queda.
  */
 export function canPlaceCharacter(
   board: Board,
@@ -145,7 +146,7 @@ export function canPlaceCharacter(
   width: number,
   height: number,
   ignoreCharacterId?: string,
-  options?: { allowDeepWater?: boolean }
+  options?: { allowFallTerrain?: FallTerrain | true }
 ): boolean {
   if (!isAreaWithinBoard(board, candidatePos, width, height)) {
     return false;
@@ -156,7 +157,8 @@ export function canPlaceCharacter(
   // Verifica terrenos impassáveis
   for (const cell of candidateCells) {
     const terrain = getTerrainAt(board, cell.x, cell.y);
-    if (blocksMovement(terrain) && !(options?.allowDeepWater && terrain === 'water_3')) {
+    const allow = options?.allowFallTerrain;
+    if (blocksMovement(terrain) && !(terrain === allow || (allow === true && isFallTerrain(terrain)))) {
       return false;
     }
   }
